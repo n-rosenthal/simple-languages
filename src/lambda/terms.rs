@@ -3,6 +3,17 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use crate::common::semantics::substitution::NamedSubstitutionTerm;
+
+impl NamedSubstitutionTerm for Term {
+    fn substitute_name(&self, name: &str, value: &Self) -> Self {
+        // chama o método inerente `Term::substitute` (o mesmo que
+        // `Lambda::substitute` já usa em language.rs)
+        self.substitute(name, value)
+    }
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
     /// `x`
@@ -136,4 +147,5 @@ impl fmt::Display for Term {
             }
         }
     }
+
 }

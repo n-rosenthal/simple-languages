@@ -3,6 +3,9 @@
 use crate::common::frontend::{parse_source, FrontendError};
 use crate::common::language::{Example, Language, Syntax};
 
+
+use crate::common::semantics::substitution::NamedSubstitutionTerm;
+use crate::common::semantics::substitution::NamedDefinitions;
 use super::big_step::StlcBigStep;
 use super::compile::StlcCompiler;
 use super::lexer::{StlcLexer, LexError};
@@ -12,6 +15,13 @@ use super::small_step::StlcSmallStep;
 use super::terms::Term;
 use super::typing::StlcTyping;
 use super::types::Type;
+
+
+impl NamedSubstitutionTerm for Term {
+    fn substitute_name(&self, name: &str, value: &Self) -> Self {
+        self.substitute(name, value)   // inherent `Term::substitute`
+    }
+}
 
 /// O erro de qualquer estágio do front-end.
 pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
@@ -74,6 +84,7 @@ impl Language for Stlc {
         "simply typed lambda calculus with Bool, call-by-value (TAPL chs. 9-10); type λ or a backslash";
     const SUPPORTS_DEFINITIONS: bool = true;
 
+    type Definitions = NamedDefinitions;
     type Term = Term;
     type Type = Type;
     type Value = Term;

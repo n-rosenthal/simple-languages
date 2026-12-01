@@ -5,6 +5,7 @@ use crate::common::frontend::{parse_source, FrontendError};
 
 /// 
 use crate::common::language::{Example, Syntax, Language};
+use crate::common::semantics::substitution::NoDefinitions;
 
 use super::big_step::TypedArithBigStep;
 use super::compile::TypedArithCompiler;
@@ -73,7 +74,8 @@ impl Language for TypedArith {
     type Value = Term;
 
     type SyntaxError = SyntaxError;
-
+    type Definitions = NoDefinitions;
+    
     type Typing = TypedArithTyping;
     type Small = TypedArithSmallStep;
     type Big = TypedArithBigStep;

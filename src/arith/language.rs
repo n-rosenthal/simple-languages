@@ -2,6 +2,7 @@
 
 use crate::common::frontend::{parse_source, FrontendError};
 use crate::common::language::{Example, Language, Syntax};
+use crate::common::semantics::substitution::NoDefinitions;
 use crate::common::source::ScanError;
 
 use super::big_step::ArithBigStep;
@@ -68,6 +69,9 @@ impl Language for Arith {
     type Small = ArithSmallStep;
     type Big = ArithBigStep;
     type Compiler = ArithCompiler;
+
+    /// `arith` não tem variáveis, logo não tem definições.
+    type Definitions = NoDefinitions;
 
     fn parse(source: &str) -> Result<Term, SyntaxError> {
         parse_source::<ArithScanner, ArithLexer, ArithParser>(source)

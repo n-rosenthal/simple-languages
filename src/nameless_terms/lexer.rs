@@ -11,9 +11,10 @@
 //! Este módulo apenas reconhece os tokens.
 
 use crate::common::frontend::{self, LexError, LexSpec, Token, Words};
+use crate::common::source::Lexer;
 use crate::common::SourceLine;
 
-use super::token::NamelessTermsTokenType;
+use super::token::{NamelessTermsToken, NamelessTermsTokenType};
 
 /// Especificação léxica de `nameless_terms`.
 ///
@@ -49,5 +50,14 @@ impl NamelessTermsLexer {
         input: &[SourceLine],
     ) -> Result<Vec<Token<NamelessTermsTokenType>>, LexError> {
         frontend::lex(&SPEC, input)
+    }
+}
+
+impl Lexer for NamelessTermsLexer {
+    type Token = NamelessTermsToken;
+    type Error = LexError;
+
+    fn analyze(input: &[SourceLine]) -> Result<Vec<Self::Token>, LexError> {
+        Self::lex(input)
     }
 }

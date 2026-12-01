@@ -1,9 +1,5 @@
 //! `lambda` como instância de [`Language`], uma por estratégia de avaliação.
-//!
-//! O que as estratégias têm em comum (sintaxe, parser, substituição,
-//! exemplos) está em [`Lambda`]. Cada estratégia ([`Strategy`]) só escolhe a
-//! sua semântica estrutural e diz quais das outras semânticas ela tem:
-//! só o call-by-value tem semântica natural e compilação para a máquina.
+//! (…doc comment unchanged…)
 
 use std::marker::PhantomData;
 
@@ -11,7 +7,7 @@ use crate::common::frontend::{parse_source, FrontendError};
 use crate::common::language::{Example, Language, Syntax};
 use crate::common::machine_language::{Compile, NoCompile};
 use crate::common::semantics::{BigStep, NoBigStep, NoTyping, Step, Untyped};
-use crate::common::semantics::substitution::{NamedDefinitions};
+use crate::common::semantics::substitution::NamedDefinitions;
 
 use super::big_step::LambdaBigStep;
 use super::compile::LambdaCompiler;
@@ -21,19 +17,15 @@ use super::small_step::{CallByName, CallByValue, NormalOrder};
 use super::terms::Term;
 use super::{LambdaScanner, ScanError};
 
-/// O erro de qualquer estágio do front-end.
 pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
 
-/// Uma estratégia de avaliação: a semântica estrutural e o que mais existe.
 pub trait Strategy: Step<State = Term> + 'static {
-    /// O nome da linguagem no CLI.
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
 
     type Big: BigStep<Term = Term, Value = Term>;
     type Compiler: Compile<Source = Term, Value = Term>;
 
-    /// As categorias sintáticas específicas da estratégia (valores, formas normais).
     fn results() -> &'static [Syntax];
 }
 
@@ -87,7 +79,6 @@ impl Strategy for NormalOrder {
     }
 }
 
-/// O cálculo λ sem tipos, com a estratégia `S`.
 pub struct Lambda<S>(PhantomData<fn() -> S>);
 
 pub type LambdaValue = Lambda<CallByValue>;
@@ -154,8 +145,6 @@ impl<S: Strategy> Language for Lambda<S> {
     }
 
     fn syntax() -> &'static [Syntax] {
-        // `Language::syntax` devolve uma fatia estática: monta-se uma vez por estratégia.
-        // As categorias são poucas, então vazamos a fatia (uma por tipo, uma vez).
         use std::collections::HashMap;
         use std::sync::{Mutex, OnceLock};
 

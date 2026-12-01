@@ -182,13 +182,11 @@ impl Parser for NamelessTermsParser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::{Lexer, SourceLine};
-    use crate::nameless_terms::lexer::NamelessTermsLexer;
+    use crate::common::language::Language;
+    use crate::nameless_terms::language::NamelessTerms;
 
-    fn parse(input: &str) -> Result<Term, ParseError> {
-        let lines = vec![SourceLine::new(input)];
-        let tokens = NamelessTermsLexer::analyze(&lines)?;
-        NamelessTermsParser::new().parse_tokens(&tokens)
+    fn parse(input: &str) -> Result<Term, <NamelessTerms as Language>::SyntaxError> {
+        <NamelessTerms as Language>::parse(input)
     }
 
     #[test]

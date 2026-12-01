@@ -1,38 +1,20 @@
-use simple_languages::common::machine_language::{Compile, Vm};
-use simple_languages::common::semantics::{run, BigStep, Machine, Typing};
-use simple_languages::common::{Lexer, Parser, Scanner};
+use simple_languages::common::language::Language;
+use simple_languages::common::semantics::run;
 use simple_languages::stlc::language::Stlc;
-use simple_languages::stlc::lexer::StlcLexer;
-use simple_languages::stlc::parser::StlcParser;
-use simple_languages::stlc::scanner::StlcScanner;
-use std::io::{stdin, stdout, Write};
 
 fn main() {
-    let mut stdin = stdin();
-    let mut stdout = stdout();
-    let mut buffer = String::new();
+    let source = std::env::args().nth(1).unwrap_or_else(|| {
+        eprintln!("usage: simple-languages <source>");
+        std::process::exit(2);
+    });
 
-    loop {
-        buffer.clear();
-        stdout.write(b"> ").unwrap();
-        stdout.flush().unwrap();
-        stdin.read_line(&mut buffer).unwrap();
+    let term = <Stlc as Language>::parse(&source).unwrap_or_else(|e| {
+        eprintln!("parse error: {e}");
+        std::process::exit(1);
+    });
 
-        if buffer.is_empty() {
-            break;
-        }
-
-        let mut scanner = StlcScanner::new(&buffer);
-        let mut lexer = StlcLexer::new(&mut scanner);
-        let mut parser = StlcParser::new(&mut lexer);
-        let ast = parser.parse().unwrap();
-
-        let machine = Vm::new();
-        let typing = Typing::new();
-        let big_step = BigStep::new();
-        let compile = Compile::new();
-        let semantics = run(&ast, &machine, &typing, &big_step, &compile);
-
-        println!("{}", semantics);
-    }
+    // `Stlc::Small` is ambiguous: `Small` could be an associated type of
+    // `Language`, `Step`, or anything else in scope. Fully qualify it.
+    let trace = run::<<Stlc as Language>::Small>(term);
+    println!("{:#?}", trace);
 }
