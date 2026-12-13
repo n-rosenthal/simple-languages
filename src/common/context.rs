@@ -17,12 +17,17 @@ use std::rc::Rc;
 use crate::common::latex::ident;
 use crate::common::ToLatex;
 
+
+/// Um nó sobre ligações (bindings) `B`.
+/// O nó contém o nome da ligação, o binding em si e um ponteiro para o nó pai (o contexto anterior).
 struct Node<B> {
     name: String,
     binding: B,
     parent: Option<Rc<Node<B>>>,
 }
 
+
+/// Um contexto (Γ) é um possível ponteiro para um nó sobre uma ligação (binding) `B` e o tamanho do contexto.
 pub struct Context<B> {
     head: Option<Rc<Node<B>>>,
     len: usize,
@@ -34,10 +39,12 @@ impl<B> Context<B> {
         Self { head: None, len: 0 }
     }
 
+    /// O tamanho do contexto (número de bindings).
     pub fn len(&self) -> usize {
         self.len
     }
 
+    /// Verifica se o contexto está vazio (não possui bindings).
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -83,36 +90,23 @@ impl<B> Context<B> {
 
     /// O binding mais recente de `name` (o mais interno vence).
     pub fn lookup(&self, name: &str) -> Option<&B> {
-        //  dado um nome, busca-o no contexto por uma ligação
-        
-        //  obtenha o iterador de Context<B>
         self.iter()
-
-            // encontre o primeiro nó cujo nome corresponda ao nome fornecido
-            .find(
-                |(n, _)| *n == name
-            )
-
-            //  se encontrado, devolva apenas o binding (o segundo elemento da tupla)
-            .map(
-                |(_, b)| b
-            );
-
-        //  se não encontrado, devolve None
-        None
+            .find(|(n, _)| *n == name)
+            .map(|(_, b)| b)
     }
 
+
+    /// verifica se o contexto contém uma ligação
+    /// para o nome fornecido
     pub fn contains(&self, name: &str) -> bool {
-        // verifica se o contexto contém uma ligação
-        // para o nome fornecido
         self.lookup(name).is_some()
     }
 
     /// Índice de de Bruijn de `name`: 0 é o binding mais recente.
+    /// retorna o índice do elemento correspondende
+    /// à primeira ocorrência de `name` no contexto
+    /// ou `None` se não encontrado
     pub fn lookup_index(&self, name: &str) -> Option<usize> {
-        // retorna o índice do elemento correspondende
-        // à primeira ocorrência de `name` no contexto
-        // ou `None` se não encontrado
         self.iter()
             .position(|(n, _)| n == name)
     }
