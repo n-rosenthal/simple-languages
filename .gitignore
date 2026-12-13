@@ -16,4 +16,4 @@ flycheck
 
 */flycheck0/*
 simple-languages/*
-target/*
+target/*/target
