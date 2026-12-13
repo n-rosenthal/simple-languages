@@ -1,13 +1,14 @@
 //! O backbone compartilhado por todas as linguagens.
 
+pub mod frontend;
+pub mod semantics;
+pub mod machine;
+
 pub mod source;
 pub mod diagnostic;
-pub mod frontend;
 pub mod latex;
 pub mod context;
 pub mod store;
-pub mod semantics;
-pub mod machine_language;
 pub mod language;
 pub mod driver;
 pub mod interpreter;

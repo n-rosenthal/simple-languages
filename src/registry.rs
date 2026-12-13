@@ -9,7 +9,6 @@ use crate::common::interpreter::{Interpreter, Session};
 
 use crate::arith::Arith;
 use crate::stlc::Stlc;
-use crate::typed_arith::TypedArith;
 use crate::lambda::{
     LambdaName      as LambdaCallByName,
     LambdaValue     as LambdaCallByValue,
@@ -30,7 +29,6 @@ fn session_of<L: Language + 'static>() -> Box<dyn Interpreter> {
 
 const RUNNERS: &[MakeRunner] = &[
     runner::<Arith>,
-    runner::<TypedArith>,
 
     runner::<LambdaCallByName>,
     runner::<LambdaCallByValue>,
@@ -41,7 +39,6 @@ const RUNNERS: &[MakeRunner] = &[
 
 const SESSIONS: &[(&str, MakeSession)] = &[
     (Arith::NAME, session_of::<Arith>),
-    (TypedArith::NAME, session_of::<TypedArith>),
     
     (LambdaCallByName::NAME, session_of::<LambdaCallByName>),
     (LambdaCallByValue::NAME, session_of::<LambdaCallByValue>),

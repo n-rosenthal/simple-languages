@@ -77,6 +77,9 @@ pub trait Step {
     /// Estado final: um valor (small-step) ou uma máquina parada.
     /// Estados finais não dão passos (ver `laws::final_states_do_not_step`).
     fn is_final(state: &Self::State) -> bool;
+
+    /// As regras de avaliação aplicadas em ordem pós-fixada.
+    fn rules() -> &'static [Self::Rule] { <Self::Rule as Rule>::all() }
 }
 
 // =============================================================================
@@ -332,144 +335,5 @@ impl<S: Step> Iterator for Steps<S> {
         let transition = S::step(&self.current)?;
         self.current = transition.to.clone();
         Some(transition)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::semantics::toy::*;
-
-    crate::rules! {
-        enum LoopRule { Tick => "E-Tick" }
-    }
-
-    /// Um sistema que nunca termina, para testar o fuel.
-    struct Forever;
-
-    impl Step for Forever {
-        type State = u64;
-        type Rule = LoopRule;
-
-        fn step(n: &u64) -> Option<Transition<LoopRule, u64>> {
-            Some(Transition::new(LoopRule::Tick, *n, n + 1))
-        }
-
-        fn is_final(_: &u64) -> bool {
-            false
-        }
-    }
-
-    #[test]
-    fn single_step() {
-        let t = add(num(1), num(2));
-        let step = ToySmallStep::step(&t).unwrap();
-
-        assert_eq!(step.rule, StepRule::AddCompute);
-        assert_eq!(step.from, t);
-        assert_eq!(step.to, num(3));
-    }
-
-    #[test]
-    fn nested_addition_reduces_left_to_right() {
-        // (1+2)+(3+4) → 3+(3+4) → 3+7 → 10
-        let t = add(add(num(1), num(2)), add(num(3), num(4)));
-        let trace = run::<ToySmallStep>(t);
-
-        assert!(trace.is_final());
-        assert_eq!(trace.final_state, num(10));
-        assert_eq!(
-            trace.rules(),
-            vec![StepRule::AddLeft, StepRule::AddRight, StepRule::AddCompute]
-        );
-    }
-
-    #[test]
-    fn a_final_state_takes_no_steps() {
-        let trace = run::<ToySmallStep>(num(5));
-        assert!(trace.is_final() && trace.is_empty());
-        assert_eq!(trace.final_state, num(5));
-    }
-
-    #[test]
-    fn stuck_is_a_normal_outcome() {
-        let t = add(boolean(true), num(1));
-        let trace = run::<ToySmallStep>(t.clone());
-
-        assert!(trace.is_stuck());
-        assert!(trace.is_empty());
-        assert_eq!(trace.final_state, t);
-    }
-
-    #[test]
-    fn gets_stuck_after_making_progress() {
-        // (1+2)+true → 3+true (travado)
-        let trace = run::<ToySmallStep>(add(add(num(1), num(2)), boolean(true)));
-
-        assert!(trace.is_stuck());
-        assert_eq!(trace.len(), 1);
-        assert_eq!(trace.final_state, add(num(3), boolean(true)));
-    }
-
-    #[test]
-    fn fuel_stops_a_divergent_system() {
-        let trace = run_with_fuel::<Forever>(0, 10);
-
-        assert!(trace.is_out_of_fuel());
-        assert_eq!(trace.len(), 10);
-        assert_eq!(trace.final_state, 10);
-    }
-
-    #[test]
-    fn exactly_enough_fuel_still_finishes() {
-        let t = add(num(1), num(2)); // precisa de 1 passo
-        assert!(run_with_fuel::<ToySmallStep>(t.clone(), 1).is_final());
-        assert!(run_with_fuel::<ToySmallStep>(t, 0).is_out_of_fuel());
-    }
-
-    #[test]
-    fn stuck_wins_over_out_of_fuel() {
-        let t = add(boolean(true), num(1));
-        assert!(run_with_fuel::<ToySmallStep>(t, 0).is_stuck());
-    }
-
-    #[test]
-    fn the_lazy_iterator_matches_run() {
-        let t = add(add(num(1), num(2)), add(num(3), num(4)));
-        assert_eq!(steps::<ToySmallStep>(t).count(), 3);
-    }
-
-    #[test]
-    fn text_rendering() {
-        let trace = run::<ToySmallStep>(add(num(1), num(2)));
-        assert_eq!(trace.to_text(), "(1 + 2)\n→ 3  [E-AddConst]\n");
-
-        let stuck = run::<ToySmallStep>(add(boolean(true), num(1)));
-        assert!(stuck.to_text().ends_with("(stuck)\n"));
-    }
-
-    #[test]
-    fn latex_rendering() {
-        let trace = run::<ToySmallStep>(add(num(1), num(2)));
-        assert_eq!(
-            trace.to_latex(),
-            r"\begin{aligned}(1 + 2) &\xrightarrow{\textsc{E-AddConst}} 3\end{aligned}"
-        );
-    }
-
-    #[test]
-    fn long_traces_can_be_truncated() {
-        let trace = run_with_fuel::<Forever>(0, 50);
-        let text = trace.to_text_limited(3);
-
-        assert!(text.starts_with("0\n→ 1  [E-Tick]\n→ 2  [E-Tick]\n→ 3  [E-Tick]\n"));
-        assert!(text.contains("… 47 more steps omitted"));
-        assert!(text.ends_with("→ 50\n(out of fuel)\n"));
-    }
-
-    #[test]
-    fn a_transition_is_a_reduction_judgment() {
-        let step = ToySmallStep::step(&add(num(1), num(2))).unwrap();
-        assert_eq!(step.judgment().to_string(), "(1 + 2) → 3");
     }
 }

@@ -47,6 +47,9 @@ pub trait Typing {
     fn is_well_typed(term: &Self::Term) -> bool {
         Self::check(term).is_ok()
     }
+
+    /// As regras de tipagem aplicadas em ordem pós-fixada.
+    fn rules() -> &'static [Self::Rule] { <Self::Rule as Rule>::all() }
 }
 
 // =============================================================================
@@ -94,56 +97,5 @@ impl<T: Clone> Typing for NoTyping<T> {
             Typed::closed(term.clone(), Untyped),
             NoTypingRule::Any,
         ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::semantics::toy::{self, add, boolean, num, ToyTyping, TypingRule};
-
-    #[test]
-    fn literals() {
-        assert_eq!(ToyTyping::type_of(&num(1)).unwrap(), toy::Type::Nat);
-        assert_eq!(ToyTyping::type_of(&boolean(true)).unwrap(), toy::Type::Bool);
-    }
-
-    #[test]
-    fn derivation_is_a_tree_and_postorder_matches_the_old_list() {
-        let d = ToyTyping::check(&add(num(1), num(2))).unwrap();
-
-        assert_eq!(d.size(), 3);
-        assert_eq!(
-            d.postorder_rules(),
-            vec![TypingRule::Num, TypingRule::Num, TypingRule::Add]
-        );
-    }
-
-    #[test]
-    fn ill_typed_terms_have_no_derivation() {
-        let bad = add(num(1), boolean(true));
-        assert!(ToyTyping::check(&bad).is_err());
-        assert!(!ToyTyping::is_well_typed(&bad));
-    }
-
-    #[test]
-    fn the_conclusion_judges_the_whole_term() {
-        let d = ToyTyping::check(&add(num(1), num(2))).unwrap();
-        assert_eq!(d.conclusion.to_string(), "⊢ (1 + 2) : Nat");
-        assert_eq!(d.conclusion.to_latex(), r"\vdash (1 + 2) : \mathsf{Nat}");
-    }
-
-    #[test]
-    fn renders_latex_tree() {
-        let tree = ToyTyping::check(&add(num(1), num(2))).unwrap().to_latex_tree();
-        assert!(tree.starts_with(r"\inferrule*[right=\textsc{T-Add}]"));
-    }
-
-    #[test]
-    fn untyped_languages_judge_everything_well_typed() {
-        let t = add(num(1), boolean(true));
-
-        assert!(NoTyping::<toy::Term>::is_well_typed(&t));
-        assert_eq!(NoTyping::<toy::Term>::type_of(&t).unwrap(), Untyped);
     }
 }

@@ -6,7 +6,7 @@
 
 use std::convert::Infallible;
 
-use crate::common::machine_language::{code, Compile, Instr, Prim, Program, Value as MachineValue};
+use crate::common::machine::{code, Compile, Instr, Prim, Program, Value as MachineValue};
 
 use super::terms::{BinaryOp, Term};
 use super::values::Value;
@@ -71,9 +71,8 @@ impl Compile for ArithCompiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::machine_language::Vm;
-    use crate::common::semantics::Machine;
-
+    use crate::common::machine::Vm;
+    use crate::common::machine::Machine;
     fn int(n: i64) -> Term {
         Term::integer(n)
     }

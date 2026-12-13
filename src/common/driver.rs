@@ -14,8 +14,9 @@ use std::str::FromStr;
 use crate::common::diagnostic::render;
 use crate::common::document::{blocks_to_text, Block};
 use crate::common::language::{applicable_laws, capabilities, law_violations, Capabilities, Language};
-use crate::common::machine_language::{Compile, Vm};
-use crate::common::semantics::{run_with_fuel, BigStep, Machine, Typing, DEFAULT_FUEL};
+use crate::common::machine::{Compile, Vm};
+use crate::common::machine::Machine;
+use crate::common::semantics::{run_with_fuel, BigStep, Typing, DEFAULT_FUEL};
 use crate::common::ToLatex;
 
 // =============================================================================

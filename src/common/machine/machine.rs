@@ -13,7 +13,7 @@
 //! Máquinas com referências (cap. 13) guardam uma [`crate::common::Store`]
 //! dentro do próprio estado.
 
-use super::step::{run_with_fuel, Step, Trace, DEFAULT_FUEL};
+use crate::common::semantics::{run_with_fuel, Step, Trace, DEFAULT_FUEL};
 
 /// O resultado de executar um termo em uma máquina.
 pub struct Execution<M: Machine> {
@@ -56,61 +56,5 @@ pub trait Machine: Step {
         };
 
         Execution { trace, value }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::semantics::toy::*;
-
-    #[test]
-    fn load_compiles_to_postfix_code() {
-        let state = ToyMachine::load(&add(num(1), num(2)));
-
-        assert_eq!(
-            state.code,
-            vec![Instr::Push(Value::Num(1)), Instr::Push(Value::Num(2)), Instr::Add]
-        );
-        assert!(state.stack.is_empty());
-    }
-
-    #[test]
-    fn executes_to_a_value() {
-        let run = ToyMachine::execute(&add(num(1), num(2)));
-
-        assert_eq!(run.value, Some(Value::Num(3)));
-        assert!(run.trace.is_final());
-        assert_eq!(
-            run.trace.rules(),
-            vec![MachineRule::Push, MachineRule::Push, MachineRule::Add]
-        );
-    }
-
-    #[test]
-    fn a_literal_is_one_push() {
-        let run = ToyMachine::execute(&num(7));
-        assert_eq!(run.value, Some(Value::Num(7)));
-        assert_eq!(run.trace.len(), 1);
-    }
-
-    #[test]
-    fn ill_typed_code_gets_stuck() {
-        let run = ToyMachine::execute(&add(num(1), boolean(true)));
-
-        assert!(run.trace.is_stuck());
-        assert_eq!(run.value, None);
-    }
-
-    #[test]
-    fn unload_rejects_non_final_configurations() {
-        let initial = ToyMachine::load(&add(num(1), num(2)));
-        assert_eq!(ToyMachine::unload(&initial), None);
-    }
-
-    #[test]
-    fn the_trace_renders_configurations() {
-        let run = ToyMachine::execute(&num(1));
-        assert_eq!(run.trace.to_text(), "⟨[push 1], []⟩\n→ ⟨[], [1]⟩  [M-Push]\n");
     }
 }

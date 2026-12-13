@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 
 /// Substituição de uma variável identificada por nome.
 ///

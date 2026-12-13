@@ -6,7 +6,7 @@
 //! as roda todas de uma vez.
 
 use super::big_step::BigStep;
-use super::machine::Machine;
+use crate::common::machine::machine::Machine;
 use super::step::{run, Step, Trace};
 use super::typing::Typing;
 
@@ -109,75 +109,5 @@ where
     match S::step(term) {
         None => true,
         Some(transition) => T::type_of(&transition.to).map_or(false, |after| after == before),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::semantics::toy::*;
-
-    fn samples() -> Vec<Term> {
-        vec![
-            num(1),
-            boolean(false),
-            add(num(1), num(2)),
-            add(add(num(1), num(2)), num(3)),
-            add(num(1), add(num(2), add(num(3), num(4)))),
-            add(num(1), boolean(true)),
-            add(boolean(true), add(num(1), num(2))),
-            add(add(num(1), num(2)), boolean(true)),
-        ]
-    }
-
-    #[test]
-    fn toy_language_is_safe() {
-        for t in &samples() {
-            assert!(well_typed_evaluates::<ToyTyping, ToyBigStep>(t), "failed on {t}");
-        }
-    }
-
-    #[test]
-    fn progress_and_preservation_on_the_toy_language() {
-        for t in &samples() {
-            assert!(well_typed_never_gets_stuck::<ToyTyping, ToySmallStep>(t), "{t}");
-            assert!(preservation::<ToyTyping, ToySmallStep>(t), "{t}");
-        }
-    }
-
-    #[test]
-    fn final_states_do_not_step_in_both_systems() {
-        for t in samples() {
-            assert!(final_states_do_not_step::<ToySmallStep>(&t), "small-step on {t}");
-            assert!(
-                final_states_do_not_step::<ToyMachine>(&ToyMachine::load(&t)),
-                "machine on {t}"
-            );
-        }
-    }
-
-    #[test]
-    fn traces_are_connected() {
-        for t in samples() {
-            assert!(trace_is_connected(&run::<ToySmallStep>(t.clone())), "small-step on {t}");
-            assert!(
-                trace_is_connected(&run::<ToyMachine>(ToyMachine::load(&t))),
-                "machine on {t}"
-            );
-        }
-    }
-
-    #[test]
-    fn small_step_agrees_with_big_step_on_the_toy_language() {
-        for t in samples() {
-            assert!(small_step_agrees_with_big_step::<ToySmallStep, ToyBigStep>(&t), "{t}");
-        }
-    }
-
-    #[test]
-    fn the_machine_is_correct_with_respect_to_big_step() {
-        for t in samples() {
-            assert!(machine_agrees_with_big_step::<ToyMachine, ToyBigStep>(&t), "{t}");
-        }
     }
 }

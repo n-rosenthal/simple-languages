@@ -56,7 +56,7 @@ pub fn inference(premises: &[String], conclusion: &str, label: &str) -> String {
 }
 
 // -----------------------------------------------------------------------------
-// Sabor "web" (KaTeX)
+// KaTeX
 // -----------------------------------------------------------------------------
 //
 // O KaTeX não tem `mathpartir` (`\inferrule*`) nem `\textsc`. Para o navegador,

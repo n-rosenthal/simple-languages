@@ -13,7 +13,7 @@
 
 use std::fmt;
 
-use crate::common::machine_language::{code, Compile, Instr, Program, Value as MachineValue};
+use crate::common::machine::{code, Compile, Instr, Program, Value as MachineValue};
 use crate::common::Context;
 
 use super::terms::Term;
@@ -101,8 +101,8 @@ impl Compile for StlcCompiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::machine_language::Vm;
-    use crate::common::semantics::Machine;
+    use crate::common::machine::Vm;
+    use crate::common::machine::Machine;
     use crate::stlc::testing::parse;
 
     fn compile(source: &str) -> Result<Program, CompileError> {

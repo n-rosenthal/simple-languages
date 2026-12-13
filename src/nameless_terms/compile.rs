@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use crate::common::machine_language::{
+use crate::common::machine::{
     code, Compile, Instr, Program, Value as MachineValue,
 };
 

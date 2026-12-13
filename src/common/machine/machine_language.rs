@@ -21,7 +21,8 @@
 use std::fmt;
 use std::rc::Rc;
 
-use crate::common::semantics::{BigStep, Machine, NotDefined, Step, Transition};
+use super::machine::Machine;   // = common::machine::machine::Machine
+use crate::common::semantics::{BigStep, NotDefined, Step, Transition};
 use crate::common::store::{Location, Store};
 
 // =============================================================================
@@ -613,7 +614,6 @@ where
 mod tests {
     use super::*;
     use crate::common::semantics::run;
-    use crate::common::semantics::toy::{self, ToyBigStep};
 
     fn value_of(instructions: Vec<Instr>) -> Option<Value> {
         Vm::execute(&Program::new(instructions)).value
@@ -813,63 +813,5 @@ mod tests {
     fn configurations_render_for_traces() {
         let config = Vm::load(&Program::new(vec![Instr::Int(1)]));
         assert_eq!(config.to_string(), "⟨int 1 | []⟩");
-    }
-
-    // --- a lei, com a linguagem de brinquedo ----------------------------------
-
-    struct ToyCompiler;
-
-    impl Compile for ToyCompiler {
-        type Source = toy::Term;
-        type Value = toy::Value;
-        type Error = std::convert::Infallible;
-
-        fn compile(term: &toy::Term) -> Result<Program, Self::Error> {
-            fn go(term: &toy::Term, out: &mut Vec<Instr>) {
-                match term {
-                    toy::Term::Num(n) => out.push(Instr::Int(*n)),
-                    toy::Term::Bool(b) => out.push(Instr::Bool(*b)),
-                    toy::Term::Add(l, r) => {
-                        go(l, out);
-                        go(r, out);
-                        out.push(Instr::Prim(Prim::Add));
-                    }
-                }
-            }
-
-            let mut out = Vec::new();
-            go(term, &mut out);
-            Ok(Program::new(out))
-        }
-
-        fn corresponds(machine: &Value, source: &toy::Value) -> bool {
-            match (machine, source) {
-                (Value::Int(a), toy::Value::Num(b)) => a == b,
-                (Value::Bool(a), toy::Value::Bool(b)) => a == b,
-                _ => false,
-            }
-        }
-    }
-
-    #[test]
-    fn compiling_the_toy_language_is_correct() {
-        use toy::{add, boolean, num};
-
-        let samples = vec![
-            num(1),
-            boolean(true),
-            add(num(1), num(2)),
-            add(add(num(1), num(2)), add(num(3), num(4))),
-            add(num(1), boolean(true)),
-            add(boolean(false), num(1)),
-            add(add(num(1), num(2)), boolean(true)),
-        ];
-
-        for term in &samples {
-            assert!(
-                compilation_is_correct::<ToyCompiler, ToyBigStep>(term),
-                "failed on {term}"
-            );
-        }
     }
 }

@@ -22,7 +22,7 @@ use crate::common::document::Block;
 
 // `machine_language` contem as regras de avaliação e compilação da linguagem
 //  para linguagem de máquina abstrata
-use crate::common::machine_language::{compilation_is_correct, Compile, MachineRule};
+use crate::common::machine::machine_language::{compilation_is_correct, Compile, MachineRule};
 
 //  leis às quais devem seguir toda linguagem?
 use crate::common::semantics::laws::{
@@ -285,7 +285,7 @@ pub fn rule_blocks<L: Language>() -> Vec<Block> {
             &mut out,
             "tipagem",
             r"\Gamma \vdash t : T",
-            <<L::Typing as Typing>::Rule as Rule>::all(),
+            <L::Typing as Typing>::rules(),
         );
     }
     if caps.small_step {
@@ -293,7 +293,7 @@ pub fn rule_blocks<L: Language>() -> Vec<Block> {
             &mut out,
             "semântica estrutural (small-step)",
             r"t \to t'",
-            <<L::Small as Step>::Rule as Rule>::all(),
+            <L::Small as Step>::rules(),
         );
     }
     if caps.big_step {
@@ -301,7 +301,7 @@ pub fn rule_blocks<L: Language>() -> Vec<Block> {
             &mut out,
             "semântica natural (big-step)",
             r"t \Downarrow v",
-            <<L::Big as BigStep>::Rule as Rule>::all(),
+            <L::Big as BigStep>::rules(),
         );
     }
     if caps.compile {

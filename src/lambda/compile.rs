@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use crate::common::machine_language::{code, Compile, Instr, Program, Value as MachineValue};
+use crate::common::machine::{code, Compile, Instr, Program, Value as MachineValue};
 
 use super::terms::Term;
 

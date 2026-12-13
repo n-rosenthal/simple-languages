@@ -5,13 +5,13 @@
 
 use std::fmt;
 
-use crate::common::ToLatex;
+use simple_languages::common::ToLatex;
 
-use super::big_step::{BigStep, EvalDerivation};
-use super::derivation::{Derivation, Eval, Typed};
-use super::machine::Machine;
-use super::step::{Step, Transition};
-use super::typing::{Typing, TypingDerivation};
+use simple_languages::common::semantics::big_step::{BigStep, EvalDerivation};
+use simple_languages::common::semantics::derivation::{Derivation, Eval, Typed};
+use simple_languages::common::machine::machine::Machine;
+use simple_languages::common::semantics::step::{Step, Transition};
+use simple_languages::common::semantics::typing::{Typing, TypingDerivation};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
@@ -119,7 +119,7 @@ impl std::error::Error for ToyError {}
 
 // --- tipagem ----------------------------------------------------------------
 
-crate::rules! {
+simple_languages::rules! {
     pub enum TypingRule {
         Num => "T-Num",
         Bool => "T-Bool",
@@ -168,7 +168,7 @@ impl Typing for ToyTyping {
 
 // --- big-step ---------------------------------------------------------------
 
-crate::rules! {
+simple_languages::rules! {
     pub enum EvalRule {
         Num => "E-Num",
         Bool => "E-Bool",
@@ -213,7 +213,7 @@ impl BigStep for ToyBigStep {
 
 // --- small-step -------------------------------------------------------------
 
-crate::rules! {
+simple_languages::rules! {
     pub enum StepRule {
         AddLeft => "E-Add1",
         AddRight => "E-Add2",
@@ -274,7 +274,7 @@ impl fmt::Display for Instr {
     }
 }
 
-crate::rules! {
+simple_languages::rules! {
     pub enum MachineRule {
         Push => "M-Push",
         Add => "M-Add",
@@ -361,4 +361,29 @@ impl Machine for ToyMachine {
             _ => None,
         }
     }
+}
+
+
+
+
+// main()!
+fn main() {
+    let term = add(num(1), add(num(2), num(3)));
+    println!("Term: {term}");
+    println!("Type: {}", ToyTyping::check(&term).unwrap().conclusion.ty);
+    println!("Value: {}", ToyBigStep::evaluate(&term).unwrap().conclusion.value);
+
+    let mut state = ToyMachine::load(&term);
+    println!("Machine initial state: {state}");
+    while !ToyMachine::is_final(&state) {
+        let transition = ToyMachine::step(&state).unwrap();
+        println!(
+            "Step: {} => {}",
+            transition.rule,
+            transition.to
+        );
+        state = transition.to;
+    }
+    let value = ToyMachine::unload(&state).unwrap();
+    println!("Machine final value: {value}");
 }

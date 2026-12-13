@@ -5,7 +5,6 @@ pub mod registry;
 
 //  arithmetic expressions
 pub mod arith;
-pub mod typed_arith;
 
 //  lambda calculus
 pub mod lambda;

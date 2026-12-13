@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use crate::common::frontend::{parse_source, FrontendError};
 use crate::common::language::{Example, Language, Syntax};
-use crate::common::machine_language::{Compile, NoCompile};
+use crate::common::machine::{Compile, NoCompile};
 use crate::common::semantics::{BigStep, NoBigStep, NoTyping, Step, Untyped};
 use crate::common::semantics::substitution::NamedDefinitions;
 

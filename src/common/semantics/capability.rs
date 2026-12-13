@@ -5,7 +5,7 @@
 //! ou `type-reconstruction` não fazem sentido na máquina virtual. Cada
 //! semântica tem um *marcador* para a ausência ([`NoTyping`](super::NoTyping),
 //! [`NoSmallStep`](super::NoSmallStep), [`NoBigStep`](super::NoBigStep) e
-//! [`NoCompile`](crate::common::machine_language::NoCompile)) e um flag
+//! [`NoCompile`](crate::common::machine::NoCompile)) e um flag
 //! (`DEFINED`, ou `AVAILABLE` na compilação) que o driver, as leis e a
 //! interface consultam para pular o que não existe.
 
