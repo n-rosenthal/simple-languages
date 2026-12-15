@@ -36,7 +36,7 @@ use crate::common::diagnostic::{render, Diagnostic, Position, SourceMap};
 use crate::common::driver::Options;
 use crate::common::outline::{Outline, SpanTree};
 use crate::common::language::{applicable_laws, capabilities, law_violations, Language};
-use crate::common::machine::{Compile, Machine, Vm};
+use crate::common::machine::{Compile, Config, Machine, Vm};
 use crate::common::Span;
 use crate::common::semantics::{run_with_fuel, BigStep, Derivation, Rule, Typing};
 use crate::common::ToLatex;
@@ -177,14 +177,6 @@ fn focus_json(range: Option<(usize, usize)>) -> Json {
     }
 }
 
-fn failure(stage: &str, error: impl Display) -> Json {
-    Json::object([
-        ("ok", Json::bool(false)),
-        ("stage", Json::string(stage)),
-        ("error", text(error)),
-    ])
-}
-
 fn syntax_diagnostic<L: Language>(source: &str, error: &L::SyntaxError) -> Json {
     let diagnostic: &dyn Diagnostic = error;
     let map = SourceMap::new(source);
@@ -251,11 +243,11 @@ pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
         fields.push(("small", small_json::<L>(&term, options)));
     }
     if caps.big_step {
-        fields.push(("big", big_json::<L>(&term)));
+        fields.push(("big", big_json::<L>(&term, source, spans.as_ref())));
     }
     if caps.compile {
-        fields.push(("program", program_json::<L>(&term)));
-        fields.push(("machine", machine_json::<L>(&term, options)));
+        fields.push(("program", program_json::<L>(&term, source, spans.as_ref())));
+        fields.push(("machine", machine_json::<L>(&term, source, spans.as_ref(), options)));
     }
     fields.push((
         "laws",
@@ -266,6 +258,46 @@ pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
     ));
 
     Json::object(fields).into_string()
+}
+
+/// Acrescenta a `fields` onde o erro aconteceu: o caminho do subtermo
+/// culpado e, havendo spans que concordam com o AST, o trecho do texto, a
+/// linha e a coluna e o `rendered` com o `^` sob o culpado.
+fn locate_error(
+    fields: &mut Vec<(&'static str, Json)>,
+    message: &str,
+    path: Option<Vec<usize>>,
+    source: &str,
+    spans: Option<&SpanTree>,
+) {
+    let Some(path) = path else { return };
+    fields.push(("path", Json::array(path.iter().map(|i| Json::number(*i)))));
+    if let Some(span) = spans.and_then(|tree| tree.at(&path)) {
+        let at = SourceMap::new(source).line_column(span.start);
+        fields.push(("start", Json::number(span.start)));
+        fields.push(("end", Json::number(span.end)));
+        fields.push(("line", Json::number(at.line)));
+        fields.push(("column", Json::number(at.column)));
+        fields.push(("rendered", Json::string(&render(source, 0, &At(message, span)))));
+    }
+}
+
+/// Um erro de `stage` (`"big-step"`, `"compile"`), com posição se houver.
+fn located_failure(
+    stage: &'static str,
+    error: impl Display,
+    path: Option<Vec<usize>>,
+    source: &str,
+    spans: Option<&SpanTree>,
+) -> Json {
+    let message = error.to_string();
+    let mut fields = vec![
+        ("ok", Json::bool(false)),
+        ("stage", Json::string(stage)),
+        ("error", Json::string(&message)),
+    ];
+    locate_error(&mut fields, &message, path, source, spans);
+    Json::object(fields)
 }
 
 fn typing_json<L: Language>(term: &L::Term, source: &str, spans: Option<&SpanTree>) -> Json {
@@ -283,33 +315,22 @@ fn typing_json<L: Language>(term: &L::Term, source: &str, spans: Option<&SpanTre
                 ("error", Json::string(&message)),
             ];
             // onde: o caminho do subtermo culpado e, havendo spans, o trecho
-            if let Some(path) = <L::Typing as Typing>::error_path(term) {
-                fields.push(("path", Json::array(path.iter().map(|i| Json::number(*i)))));
-                if let Some(span) = spans.and_then(|tree| tree.at(&path)) {
-                    let at = SourceMap::new(source).line_column(span.start);
-                    fields.push(("start", Json::number(span.start)));
-                    fields.push(("end", Json::number(span.end)));
-                    fields.push(("line", Json::number(at.line)));
-                    fields.push(("column", Json::number(at.column)));
-                    fields.push((
-                        "rendered",
-                        Json::string(&render(source, 0, &At(&message, span))),
-                    ));
-                }
-            }
+            locate_error(&mut fields, &message, <L::Typing as Typing>::error_path(term), source, spans);
             Json::object(fields)
         }
     }
 }
 
-fn big_json<L: Language>(term: &L::Term) -> Json {
+fn big_json<L: Language>(term: &L::Term, source: &str, spans: Option<&SpanTree>) -> Json {
     match <L::Big as BigStep>::evaluate(term) {
         Ok(d) => Json::object([
             ("ok", Json::bool(true)),
             ("value", math(&d.conclusion.value)),
             ("tree", derivation_json(&d)),
         ]),
-        Err(e) => failure("big-step", e),
+        Err(e) => {
+            located_failure("big-step", e, <L::Big as BigStep>::error_path(term), source, spans)
+        }
     }
 }
 
@@ -335,6 +356,12 @@ fn small_json<L: Language>(term: &L::Term, options: &Options) -> Json {
         // o AST de `from` com o redex exato marcado
         if let Some(outline) = L::outline(&t.from) {
             fields.push(("ast", outline_json(&outline, path, None)));
+            // o trecho do redex no texto de `from` e o do contractum no de
+            // `to` (só se o parser com spans concorda com o AST)
+            if let Some(p) = path {
+                fields.push(("redex_span", span_at::<L>(&t.from, &from, p)));
+                fields.push(("result_span", span_at::<L>(&t.to, &to, p)));
+            }
         }
         Json::object(fields)
     });
@@ -349,23 +376,67 @@ fn small_json<L: Language>(term: &L::Term, options: &Options) -> Json {
     ])
 }
 
-fn program_json<L: Language>(term: &L::Term) -> Json {
-    match <L::Compiler as Compile>::compile(term) {
-        Ok(p) => Json::object([("ok", Json::bool(true)), ("text", text(p))]),
-        Err(e) => failure("compile", e),
+/// O trecho de `term` (impresso como `printed`) no caminho `path`, ou `null`
+/// se a linguagem não tem spans ou o parser com spans diverge do AST.
+fn span_at<L: Language>(term: &L::Term, printed: &str, path: &[usize]) -> Json {
+    let found = L::outline(term)
+        .zip(L::spans(printed))
+        .filter(|(outline, spans)| spans.matches(outline))
+        .and_then(|(_, spans)| spans.at(path));
+    match found {
+        Some(span) => span_json(span),
+        None => Json::null(),
     }
 }
 
-fn machine_json<L: Language>(term: &L::Term, options: &Options) -> Json {
+fn program_json<L: Language>(term: &L::Term, source: &str, spans: Option<&SpanTree>) -> Json {
+    match <L::Compiler as Compile>::compile(term) {
+        Ok(p) => Json::object([("ok", Json::bool(true)), ("text", text(p))]),
+        Err(e) => located_failure(
+            "compile",
+            e,
+            <L::Compiler as Compile>::error_path(term),
+            source,
+            spans,
+        ),
+    }
+}
+
+fn machine_json<L: Language>(
+    term: &L::Term,
+    source: &str,
+    spans: Option<&SpanTree>,
+    options: &Options,
+) -> Json {
     let program = match <L::Compiler as Compile>::compile(term) {
         Ok(p) => p,
-        Err(e) => return failure("compile", e),
+        Err(e) => {
+            return located_failure(
+                "compile",
+                e,
+                <L::Compiler as Compile>::error_path(term),
+                source,
+                spans,
+            )
+        }
     };
     let execution = Vm::execute_with_fuel(&program, options.fuel);
+    let trace = &execution.trace;
+    let shown = trace.steps.len().min(options.max_steps_shown);
+
+    // uma linha por passo: a instrução prestes a executar e o estado depois
+    let rows = trace.steps.iter().take(shown).map(|t| {
+        Json::object([
+            ("rule", Json::string(t.rule.name())),
+            ("instr", Json::string(&next_instruction(&t.from))),
+            ("config", config_json(&t.to)),
+        ])
+    });
+
     Json::object([
         ("ok", Json::bool(true)),
-        ("outcome", text(&execution.trace.outcome)),
-        ("steps", Json::number(execution.trace.len())),
+        ("outcome", text(&trace.outcome)),
+        ("steps", Json::number(trace.len())),
         (
             "value",
             match &execution.value {
@@ -373,6 +444,29 @@ fn machine_json<L: Language>(term: &L::Term, options: &Options) -> Json {
                 None => Json::null(),
             },
         ),
-        ("trace", Json::string(&execution.trace.to_text_limited(options.max_steps_shown))),
+        ("start", config_json(&trace.start)),
+        ("rows", Json::array(rows)),
+        ("truncated", Json::bool(shown < trace.steps.len())),
+        ("trace", Json::string(&trace.to_text_limited(options.max_steps_shown))),
+    ])
+}
+
+fn next_instruction(config: &Config) -> String {
+    match config.code.get(config.pc) {
+        Some(instr) => instr.mnemonic(),
+        None if config.frames.is_empty() => "halt".to_string(),
+        None => "return".to_string(),
+    }
+}
+
+/// Pilha (da base ao topo), ambiente (do binding mais recente ao mais
+/// antigo) e quantos quadros de retorno estão pendentes.
+fn config_json(config: &Config) -> Json {
+    let env = (0..).map_while(|i| config.env.get(i)).map(text);
+    Json::object([
+        ("next", Json::string(&next_instruction(config))),
+        ("stack", Json::array(config.stack.iter().map(text))),
+        ("env", Json::array(env)),
+        ("frames", Json::number(config.frames.len())),
     ])
 }

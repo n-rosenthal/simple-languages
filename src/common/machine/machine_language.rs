@@ -561,6 +561,13 @@ pub trait Compile {
 
     fn compile(term: &Self::Source) -> Result<Program, Self::Error>;
 
+    /// Onde (caminho de filhos, como em `Outline`) está o subtermo culpado
+    /// pelo erro de compilação de `term`; `None` se a linguagem não localiza
+    /// erros ou se compilar tem sucesso.
+    fn error_path(_term: &Self::Source) -> Option<Vec<usize>> {
+        None
+    }
+
     /// O valor da máquina representa o valor da linguagem? Para closures,
     /// basta que ambos sejam funções: não há igualdade extensional.
     fn corresponds(machine: &Value, source: &Self::Value) -> bool;

@@ -30,6 +30,15 @@ pub trait BigStep {
     /// Deriva `t ⇓ v`.
     fn evaluate(term: &Self::Term) -> Result<EvalDerivation<Self>, Self::Error>;
 
+    /// Onde (caminho de filhos, como em `Outline`) está o subtermo culpado
+    /// pelo erro de avaliação de `term`; `None` se a linguagem não localiza
+    /// erros ou se avaliar tem sucesso. Quando a falha acontece dentro de um
+    /// corpo já instanciado (que não existe no texto), o culpado é a
+    /// aplicação que o instanciou.
+    fn error_path(_term: &Self::Term) -> Option<Vec<usize>> {
+        None
+    }
+
     /// Só o valor, descartando a derivação.
     fn value_of(term: &Self::Term) -> Result<Self::Value, Self::Error> {
         Self::evaluate(term).map(|derivation| derivation.conclusion.value)

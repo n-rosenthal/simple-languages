@@ -7,6 +7,7 @@ use std::fmt;
 
 use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation};
 
+use crate::common::outline::{under, Located};
 use super::terms::{BinaryOp, Term};
 use super::values::{apply, Value};
 
@@ -91,6 +92,17 @@ impl BigStep for ArithBigStep {
     type Error = EvalError;
 
     fn evaluate(term: &Term) -> Result<EvalDerivation<Self>, EvalError> {
+        Self::locate(term).map_err(|located| located.error)
+    }
+
+    fn error_path(term: &Term) -> Option<Vec<usize>> {
+        Self::locate(term).err().map(|located| located.path)
+    }
+}
+
+impl ArithBigStep {
+    /// Como `evaluate`, mas o erro diz em qual subtermo ele aconteceu.
+    fn locate(term: &Term) -> Result<EvalDerivation<Self>, Located<EvalError>> {
         match term {
             Term::Integer(n) => Ok(Derivation::axiom(
                 Eval { term: term.clone(), value: Value::Integer(*n) },
@@ -103,12 +115,14 @@ impl BigStep for ArithBigStep {
             )),
 
             Term::Binary { op, lhs, rhs } => {
-                let left = Self::evaluate(lhs)?;
-                let right = Self::evaluate(rhs)?;
+                let left = under!(Self::locate(lhs), 0);
+                let right = under!(Self::locate(rhs), 1);
                 let (l, r) = (left.conclusion.value, right.conclusion.value);
 
-                let value = apply(*op, l, r)
-                    .ok_or(EvalError::InvalidOperands { op: *op, lhs: l, rhs: r })?;
+                // os operandos têm valores de tipo errado: o culpado é o operador
+                let value = apply(*op, l, r).ok_or_else(|| {
+                    Located::at(EvalError::InvalidOperands { op: *op, lhs: l, rhs: r }, vec![])
+                })?;
 
                 Ok(Derivation::node(
                     Eval { term: term.clone(), value },
@@ -118,15 +132,17 @@ impl BigStep for ArithBigStep {
             }
 
             Term::If { condition, then_branch, else_branch } => {
-                let condition = Self::evaluate(condition)?;
+                let condition = under!(Self::locate(condition), 0);
 
-                let (rule, branch) = match condition.conclusion.value {
-                    Value::Boolean(true) => (EvalRule::IfTrue, then_branch),
-                    Value::Boolean(false) => (EvalRule::IfFalse, else_branch),
-                    found => return Err(EvalError::InvalidCondition { found }),
+                let (rule, branch, index) = match condition.conclusion.value {
+                    Value::Boolean(true) => (EvalRule::IfTrue, then_branch, 1),
+                    Value::Boolean(false) => (EvalRule::IfFalse, else_branch, 2),
+                    found => {
+                        return Err(Located::at(EvalError::InvalidCondition { found }, vec![0]))
+                    }
                 };
 
-                let branch = Self::evaluate(branch)?;
+                let branch = under!(Self::locate(branch), index);
                 let value = branch.conclusion.value;
 
                 Ok(Derivation::node(

@@ -18,3 +18,37 @@
 .rv-premises { display: flex; gap: 1.2rem; align-items: flex-end; }
 .rv-conclusion { border-top: 1px solid currentColor; padding: .15rem .4rem 0; text-align: center; white-space: nowrap; }
 .rv-rule { font-size: .8em; font-variant: small-caps; opacity: .8; }
+
+/* entrada do log com análise embutida */
+.entry .report { margin: .35rem 0 .2rem; }
+.entry details.raw { margin: .35rem 0; }
+.entry details.raw > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.entry details.raw[open] > summary { margin-bottom: .35rem; }
+
+/* o foco do campo de entrada não deve parecer um erro */
+#line:focus, #line:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+
+/* stepper */
+.rv-stepper:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rv-controls input[type="range"] { flex: 1; min-width: 6rem; max-width: 22rem; }
+.rv-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.rv-state-text { margin: .4rem 0 .1rem; font-size: 1.05rem; }
+.rv-state-text code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+.rv-mark { background: #f5c54288; color: inherit; border-bottom: 2px solid #e0a800; padding: 0 .1rem; border-radius: 2px; }
+.rv-muted { color: var(--muted); }
+.rv-applied code { background: var(--code); padding: 0 .25rem; border-radius: 3px; }
+
+/* derivações recolhíveis */
+.rv-collapsible { cursor: pointer; }
+.rv-collapsible:hover { background: #8881; }
+.rv-collapsed > .rv-premises { display: none; }
+.rv-collapsed > .rv-conclusion::before { content: "▸ "; opacity: .6; }
+
+/* máquina */
+.rv-scroll { overflow-x: auto; }
+.rv-machine { border-collapse: collapse; font-size: .88rem; width: 100%; }
+.rv-machine th, .rv-machine td { border-bottom: 1px solid var(--border); padding: .2rem .55rem; text-align: left; white-space: nowrap; }
+.rv-machine th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); position: sticky; top: 0; background: var(--panel); }
+.rv-machine td.rv-num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rv-machine tr.rv-start td { color: var(--muted); font-style: italic; }
+.rv-machine tbody tr:hover { background: #8881; }

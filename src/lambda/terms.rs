@@ -6,6 +6,7 @@ use std::fmt;
 use crate::common::outline::Outline;
 
 use crate::common::semantics::substitution::NamedSubstitutionTerm;
+use crate::common::syntax::{Binder, Syntax};
 
 /// As construções com mais de um filho, para as
 /// [relações de ordem](crate::common::semantics::OrderPolicy): na aplicação,
@@ -43,80 +44,69 @@ impl Term {
         matches!(self, Term::Lambda { .. })
     }
 
-    /// Variáveis livres.
+    /// Variáveis livres (ver [`Syntax::free_vars`]).
     pub fn free_vars(&self) -> BTreeSet<String> {
-        match self {
-            Term::Var(x) => BTreeSet::from([x.clone()]),
-            Term::Lambda { param, body } => {
-                let mut vars = body.free_vars();
-                vars.remove(param);
-                vars
-            }
-            Term::App { func, arg } => {
-                let mut vars = func.free_vars();
-                vars.extend(arg.free_vars());
-                vars
-            }
-        }
+        Syntax::free_vars(self)
     }
 
-    /// `[name ↦ replacement] self`, evitando captura: se um binder
-    /// capturaria uma variável livre de `replacement`, ele é renomeado.
+    /// `[name ↦ replacement] self`, sem captura (ver [`Syntax::substitute`]).
     pub fn substitute(&self, name: &str, replacement: &Term) -> Term {
+        Syntax::substitute(self, name, replacement)
+    }
+
+    /// Igualdade módulo renomeação de variáveis ligadas (ver [`Syntax::alpha_eq`]).
+    pub fn alpha_eq(&self, other: &Term) -> bool {
+        Syntax::alpha_eq(self, other)
+    }
+}
+
+impl Syntax for Term {
+    fn as_var(&self) -> Option<&str> {
         match self {
-            Term::Var(x) if x == name => replacement.clone(),
-            Term::Var(_) => self.clone(),
-            Term::App { func, arg } => Term::app(
-                func.substitute(name, replacement),
-                arg.substitute(name, replacement),
-            ),
-            Term::Lambda { param, body } => {
-                if param == name || !body.free_vars().contains(name) {
-                    return self.clone();
-                }
-                let replacement_vars = replacement.free_vars();
-                if replacement_vars.contains(param) {
-                    let mut avoid = replacement_vars;
-                    avoid.extend(body.free_vars());
-                    avoid.insert(name.to_string());
-                    let fresh = fresh_name(param, &avoid);
-                    let renamed = body.substitute(param, &Term::variable(fresh.clone()));
-                    Term::lambda(fresh, renamed.substitute(name, replacement))
-                } else {
-                    Term::lambda(param.clone(), body.substitute(name, replacement))
-                }
-            }
+            Term::Var(x) => Some(x),
+            _ => None,
         }
     }
 
-    /// Igualdade módulo renomeação de variáveis ligadas (α-equivalência).
-    pub fn alpha_eq(&self, other: &Term) -> bool {
-        fn go(a: &Term, b: &Term, env_a: &mut Vec<String>, env_b: &mut Vec<String>) -> bool {
-            match (a, b) {
-                (Term::Var(x), Term::Var(y)) => {
-                    let i = env_a.iter().rposition(|n| n == x);
-                    let j = env_b.iter().rposition(|n| n == y);
-                    match (i, j) {
-                        (Some(i), Some(j)) => i == j,
-                        (None, None) => x == y,
-                        _ => false,
-                    }
-                }
-                (Term::Lambda { param: p, body: bp }, Term::Lambda { param: q, body: bq }) => {
-                    env_a.push(p.clone());
-                    env_b.push(q.clone());
-                    let equal = go(bp, bq, env_a, env_b);
-                    env_a.pop();
-                    env_b.pop();
-                    equal
-                }
-                (Term::App { func: f1, arg: a1 }, Term::App { func: f2, arg: a2 }) => {
-                    go(f1, f2, env_a, env_b) && go(a1, a2, env_a, env_b)
-                }
-                _ => false,
-            }
+    fn var(name: String) -> Self {
+        Term::Var(name)
+    }
+
+    fn children(&self) -> Vec<&Term> {
+        match self {
+            Term::Var(_) => vec![],
+            Term::Lambda { body, .. } => vec![body],
+            Term::App { func, arg } => vec![func, arg],
         }
-        go(self, other, &mut Vec::new(), &mut Vec::new())
+    }
+
+    fn binder(&self) -> Option<Binder<'_>> {
+        match self {
+            Term::Lambda { param, .. } => Some(Binder { name: param, scope: &[0] }),
+            _ => None,
+        }
+    }
+
+    fn rebuild(&self, binder: Option<String>, children: Vec<Term>) -> Term {
+        let mut kids = children.into_iter();
+        match self {
+            Term::Var(_) => self.clone(),
+            Term::Lambda { param, .. } => Term::lambda(
+                binder.unwrap_or_else(|| param.clone()),
+                kids.next().expect("a lambda has a body"),
+            ),
+            Term::App { .. } => Term::app(
+                kids.next().expect("an application has a function"),
+                kids.next().expect("an application has an argument"),
+            ),
+        }
+    }
+
+    fn same_node(&self, other: &Term) -> bool {
+        matches!(
+            (self, other),
+            (Term::Lambda { .. }, Term::Lambda { .. }) | (Term::App { .. }, Term::App { .. })
+        )
     }
 }
 
@@ -124,14 +114,6 @@ impl NamedSubstitutionTerm for Term {
     fn substitute_name(&self, name: &str, replacement: &Term) -> Term {
         self.substitute(name, replacement)
     }
-}
-
-/// `base1`, `base2`, ... o primeiro que não está em `avoid`.
-fn fresh_name(base: &str, avoid: &BTreeSet<String>) -> String {
-    (1..)
-        .map(|n| format!("{base}{n}"))
-        .find(|candidate| !avoid.contains(candidate))
-        .expect("infinite iterator")
 }
 
 impl fmt::Display for Term {

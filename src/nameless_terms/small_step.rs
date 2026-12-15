@@ -296,8 +296,8 @@ mod tests {
 
     #[test]
     fn call_by_name_does_not_evaluate_argument_first() {
-        // (λ. 0) Ω → λ. 0
-        let term = Term::app(identity(), omega());
+        // (λ. λ. 0) Ω → λ. 0: o argumento nem é olhado, então Ω não diverge.
+        let term = Term::app(Term::abs(identity()), omega());
 
         let transition = CallByName::step(&term).unwrap();
 
@@ -305,11 +305,14 @@ mod tests {
     }
 
     #[test]
-    fn call_by_value_gets_stuck_on_diverging_argument() {
-        // (λ. 0) Ω não consegue reduzir o argumento até um valor.
+    fn call_by_value_diverges_on_diverging_argument() {
+        // (λ. 0) Ω nunca chega a um valor: o argumento Ω reduz a si mesmo
+        // para sempre (E-App2), então o passo existe, mas devolve o mesmo termo.
         let term = Term::app(identity(), omega());
 
-        assert!(CallByValue::step(&term).is_none());
+        let transition = CallByValue::step(&term).unwrap();
+
+        assert_eq!(transition.to, term);
         assert!(!CallByValue::is_final(&term));
     }
 

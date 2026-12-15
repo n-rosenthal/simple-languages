@@ -26,6 +26,7 @@ use crate::common::semantics::{
     BigStep, Derivation, Eval, EvalDerivation, LeftToRight, OrderPolicy, RightToLeft,
 };
 
+use crate::common::outline::{under, Located};
 use super::terms::{Construct, Term};
 
 /// Profundidade máxima da derivação. O limite protege contra divergência
@@ -93,13 +94,15 @@ pub type StlcBigStep = StlcBigStepBy<LeftToRight>;
 pub type StlcBigStepRtl = StlcBigStepBy<RightToLeft>;
 
 impl<O: OrderPolicy<Construct>> StlcBigStepBy<O> {
-    fn eval(term: &Term, depth: usize) -> Result<EvalDerivation<Self>, EvalError> {
+    fn eval(term: &Term, depth: usize) -> Result<EvalDerivation<Self>, Located<EvalError>> {
         if depth > MAX_DEPTH {
-            return Err(EvalError::TooDeep { limit: MAX_DEPTH });
+            return Err(Located::at(EvalError::TooDeep { limit: MAX_DEPTH }, vec![]));
         }
 
         match term {
-            Term::Var(name) => Err(EvalError::UnboundVariable { name: name.clone() }),
+            Term::Var(name) => {
+                Err(Located::at(EvalError::UnboundVariable { name: name.clone() }, vec![]))
+            }
 
             // E-True / E-False / E-Abs
             Term::True => Ok(Derivation::axiom(
@@ -117,15 +120,20 @@ impl<O: OrderPolicy<Construct>> StlcBigStepBy<O> {
 
             // E-IfTrue / E-IfFalse: só o ramo escolhido é avaliado
             Term::If { condition, then_branch, else_branch } => {
-                let condition = Self::eval(condition, depth + 1)?;
+                let condition = under!(Self::eval(condition, depth + 1), 0);
 
-                let (rule, branch) = match &condition.conclusion.value {
-                    Term::True => (EvalRule::IfTrue, then_branch),
-                    Term::False => (EvalRule::IfFalse, else_branch),
-                    other => return Err(EvalError::InvalidCondition { found: other.clone() }),
+                let (rule, branch, index) = match &condition.conclusion.value {
+                    Term::True => (EvalRule::IfTrue, then_branch, 1),
+                    Term::False => (EvalRule::IfFalse, else_branch, 2),
+                    other => {
+                        return Err(Located::at(
+                            EvalError::InvalidCondition { found: other.clone() },
+                            vec![0],
+                        ))
+                    }
                 };
 
-                let branch = Self::eval(branch, depth + 1)?;
+                let branch = under!(Self::eval(branch, depth + 1), index);
                 let value = branch.conclusion.value.clone();
 
                 Ok(Derivation::node(
@@ -138,22 +146,31 @@ impl<O: OrderPolicy<Construct>> StlcBigStepBy<O> {
             // E-App
             Term::App { func, arg } => {
                 let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
-                    let f = Self::eval(func, depth + 1)?;
-                    let a = Self::eval(arg, depth + 1)?;
+                    let f = under!(Self::eval(func, depth + 1), 0);
+                    let a = under!(Self::eval(arg, depth + 1), 1);
                     (f, a)
                 } else {
-                    let a = Self::eval(arg, depth + 1)?;
-                    let f = Self::eval(func, depth + 1)?;
+                    let a = under!(Self::eval(arg, depth + 1), 1);
+                    let f = under!(Self::eval(func, depth + 1), 0);
                     (f, a)
                 };
 
                 let (param, body) = match &func_derivation.conclusion.value {
                     Term::Lambda { param, body, .. } => (param.clone(), body.clone()),
-                    other => return Err(EvalError::NotAFunction { found: other.clone() }),
+                    other => {
+                        return Err(Located::at(
+                            EvalError::NotAFunction { found: other.clone() },
+                            vec![0],
+                        ))
+                    }
                 };
 
+                // o corpo instanciado não existe no texto: o culpado é a aplicação
                 let instantiated = body.substitute(&param, &arg_derivation.conclusion.value);
-                let body_derivation = Self::eval(&instantiated, depth + 1)?;
+                let body_derivation = match Self::eval(&instantiated, depth + 1) {
+                    Ok(derivation) => derivation,
+                    Err(e) => return Err(Located::at(e.error, vec![])),
+                };
 
                 Ok(Derivation::node(
                     Eval {
@@ -175,7 +192,11 @@ impl<O: OrderPolicy<Construct>> BigStep for StlcBigStepBy<O> {
     type Error = EvalError;
 
     fn evaluate(term: &Term) -> Result<EvalDerivation<Self>, EvalError> {
-        Self::eval(term, 0)
+        Self::eval(term, 0).map_err(|located| located.error)
+    }
+
+    fn error_path(term: &Term) -> Option<Vec<usize>> {
+        Self::eval(term, 0).err().map(|located| located.path)
     }
 }
 

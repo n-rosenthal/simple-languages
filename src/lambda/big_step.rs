@@ -18,6 +18,7 @@ use std::marker::PhantomData;
 
 use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation, LeftToRight, OrderPolicy};
 
+use crate::common::outline::{under, Located};
 use super::terms::{Construct, Term};
 
 /// Profundidade máxima da derivação (protege contra ω e contra a pilha
@@ -65,13 +66,15 @@ impl std::error::Error for EvalError {}
 pub struct LambdaBigStep<O = LeftToRight>(PhantomData<fn() -> O>);
 
 impl<O: OrderPolicy<Construct>> LambdaBigStep<O> {
-    fn eval(term: &Term, depth: usize) -> Result<EvalDerivation<Self>, EvalError> {
+    fn eval(term: &Term, depth: usize) -> Result<EvalDerivation<Self>, Located<EvalError>> {
         if depth > MAX_DEPTH {
-            return Err(EvalError::TooDeep { limit: MAX_DEPTH });
+            return Err(Located::at(EvalError::TooDeep { limit: MAX_DEPTH }, vec![]));
         }
 
         match term {
-            Term::Var(name) => Err(EvalError::UnboundVariable { name: name.clone() }),
+            Term::Var(name) => {
+                Err(Located::at(EvalError::UnboundVariable { name: name.clone() }, vec![]))
+            }
 
             Term::Lambda { .. } => Ok(Derivation::axiom(
                 Eval { term: term.clone(), value: term.clone() },
@@ -80,20 +83,29 @@ impl<O: OrderPolicy<Construct>> LambdaBigStep<O> {
 
             Term::App { func, arg } => {
                 let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
-                    let func_derivation = Self::eval(func, depth + 1)?;
-                    (func_derivation, Self::eval(arg, depth + 1)?)
+                    let func_derivation = under!(Self::eval(func, depth + 1), 0);
+                    (func_derivation, under!(Self::eval(arg, depth + 1), 1))
                 } else {
-                    let arg_derivation = Self::eval(arg, depth + 1)?;
-                    (Self::eval(func, depth + 1)?, arg_derivation)
+                    let arg_derivation = under!(Self::eval(arg, depth + 1), 1);
+                    (under!(Self::eval(func, depth + 1), 0), arg_derivation)
                 };
 
                 let (param, body) = match &func_derivation.conclusion.value {
                     Term::Lambda { param, body } => (param.clone(), body.clone()),
-                    other => return Err(EvalError::NotAFunction { found: other.clone() }),
+                    other => {
+                        return Err(Located::at(
+                            EvalError::NotAFunction { found: other.clone() },
+                            vec![0],
+                        ))
+                    }
                 };
 
+                // o corpo instanciado não existe no texto: o culpado é a aplicação
                 let instantiated = body.substitute(&param, &arg_derivation.conclusion.value);
-                let body_derivation = Self::eval(&instantiated, depth + 1)?;
+                let body_derivation = match Self::eval(&instantiated, depth + 1) {
+                    Ok(derivation) => derivation,
+                    Err(e) => return Err(Located::at(e.error, vec![])),
+                };
 
                 Ok(Derivation::node(
                     Eval { term: term.clone(), value: body_derivation.conclusion.value.clone() },
@@ -112,6 +124,10 @@ impl<O: OrderPolicy<Construct>> BigStep for LambdaBigStep<O> {
     type Error = EvalError;
 
     fn evaluate(term: &Term) -> Result<EvalDerivation<Self>, EvalError> {
-        Self::eval(term, 0)
+        Self::eval(term, 0).map_err(|located| located.error)
+    }
+
+    fn error_path(term: &Term) -> Option<Vec<usize>> {
+        Self::eval(term, 0).err().map(|located| located.path)
     }
 }

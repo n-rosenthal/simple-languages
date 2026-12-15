@@ -4,6 +4,7 @@ use std::fmt;
 use crate::common::outline::Outline;
 
 use crate::common::semantics::substitution::NamedSubstitutionTerm;
+use crate::common::syntax::{Binder, Syntax};
 
 use super::types::Type;
 
@@ -65,115 +66,74 @@ impl Term {
         matches!(self, Term::True | Term::False | Term::Lambda { .. })
     }
 
-    /// Variáveis livres.
+    /// Variáveis livres (ver [`Syntax::free_vars`]).
     pub fn free_vars(&self) -> BTreeSet<String> {
-        match self {
-            Term::Var(x) => BTreeSet::from([x.clone()]),
-            Term::True | Term::False => BTreeSet::new(),
-            Term::If { condition, then_branch, else_branch } => {
-                let mut vars = condition.free_vars();
-                vars.extend(then_branch.free_vars());
-                vars.extend(else_branch.free_vars());
-                vars
-            }
-            Term::Lambda { param, body, .. } => {
-                let mut vars = body.free_vars();
-                vars.remove(param);
-                vars
-            }
-            Term::App { func, arg } => {
-                let mut vars = func.free_vars();
-                vars.extend(arg.free_vars());
-                vars
-            }
-        }
+        Syntax::free_vars(self)
     }
 
-    /// `[name ↦ replacement] self`, evitando captura: se um binder
-    /// capturaria uma variável livre de `replacement`, ele é renomeado.
+    /// `[name ↦ replacement] self`, sem captura (ver [`Syntax::substitute`]).
     pub fn substitute(&self, name: &str, replacement: &Term) -> Term {
+        Syntax::substitute(self, name, replacement)
+    }
+
+    /// Igualdade módulo renomeação de variáveis ligadas (ver [`Syntax::alpha_eq`]).
+    pub fn alpha_eq(&self, other: &Term) -> bool {
+        Syntax::alpha_eq(self, other)
+    }
+}
+
+impl Syntax for Term {
+    fn as_var(&self) -> Option<&str> {
         match self {
-            Term::Var(x) if x == name => replacement.clone(),
-            Term::Var(_) | Term::True | Term::False => self.clone(),
-
-            Term::If { condition, then_branch, else_branch } => Term::if_then_else(
-                condition.substitute(name, replacement),
-                then_branch.substitute(name, replacement),
-                else_branch.substitute(name, replacement),
-            ),
-
-            Term::App { func, arg } => Term::app(
-                func.substitute(name, replacement),
-                arg.substitute(name, replacement),
-            ),
-
-            Term::Lambda { param, ty, body } => {
-                // `name` está sombreado, ou nem ocorre livre: nada a fazer.
-                if param == name || !body.free_vars().contains(name) {
-                    return self.clone();
-                }
-
-                let replacement_vars = replacement.free_vars();
-
-                if replacement_vars.contains(param) {
-                    // renomeia o binder para um nome que não colida com nada
-                    let mut avoid = replacement_vars;
-                    avoid.extend(body.free_vars());
-                    avoid.insert(name.to_string());
-
-                    let fresh = fresh_name(param, &avoid);
-                    let renamed = body.substitute(param, &Term::variable(fresh.clone()));
-
-                    Term::lambda(fresh, ty.clone(), renamed.substitute(name, replacement))
-                } else {
-                    Term::lambda(param.clone(), ty.clone(), body.substitute(name, replacement))
-                }
-            }
+            Term::Var(x) => Some(x),
+            _ => None,
         }
     }
 
-    /// Igualdade módulo renomeação de variáveis ligadas (α-equivalência).
-    pub fn alpha_eq(&self, other: &Term) -> bool {
-        fn go(a: &Term, b: &Term, env_a: &mut Vec<String>, env_b: &mut Vec<String>) -> bool {
-            match (a, b) {
-                (Term::Var(x), Term::Var(y)) => {
-                    let i = env_a.iter().rposition(|n| n == x);
-                    let j = env_b.iter().rposition(|n| n == y);
-                    match (i, j) {
-                        (Some(i), Some(j)) => i == j,
-                        (None, None) => x == y,
-                        _ => false,
-                    }
-                }
-                (Term::True, Term::True) | (Term::False, Term::False) => true,
-                (
-                    Term::If { condition: c1, then_branch: t1, else_branch: e1 },
-                    Term::If { condition: c2, then_branch: t2, else_branch: e2 },
-                ) => {
-                    go(c1, c2, env_a, env_b) && go(t1, t2, env_a, env_b) && go(e1, e2, env_a, env_b)
-                }
-                (
-                    Term::Lambda { param: p, ty: t, body: bp },
-                    Term::Lambda { param: q, ty: u, body: bq },
-                ) => {
-                    if t != u {
-                        return false;
-                    }
-                    env_a.push(p.clone());
-                    env_b.push(q.clone());
-                    let equal = go(bp, bq, env_a, env_b);
-                    env_a.pop();
-                    env_b.pop();
-                    equal
-                }
-                (Term::App { func: f1, arg: a1 }, Term::App { func: f2, arg: a2 }) => {
-                    go(f1, f2, env_a, env_b) && go(a1, a2, env_a, env_b)
-                }
-                _ => false,
-            }
-        }
+    fn var(name: String) -> Self {
+        Term::Var(name)
+    }
 
-        go(self, other, &mut Vec::new(), &mut Vec::new())
+    fn children(&self) -> Vec<&Term> {
+        match self {
+            Term::Var(_) | Term::True | Term::False => vec![],
+            Term::If { condition, then_branch, else_branch } => {
+                vec![condition, then_branch, else_branch]
+            }
+            Term::Lambda { body, .. } => vec![body],
+            Term::App { func, arg } => vec![func, arg],
+        }
+    }
+
+    fn binder(&self) -> Option<Binder<'_>> {
+        match self {
+            Term::Lambda { param, .. } => Some(Binder { name: param, scope: &[0] }),
+            _ => None,
+        }
+    }
+
+    fn rebuild(&self, binder: Option<String>, children: Vec<Term>) -> Term {
+        let mut kids = children.into_iter();
+        let mut next = |what: &str| kids.next().unwrap_or_else(|| panic!("missing child: {what}"));
+        match self {
+            Term::Var(_) | Term::True | Term::False => self.clone(),
+            Term::If { .. } => {
+                Term::if_then_else(next("condition"), next("then branch"), next("else branch"))
+            }
+            Term::Lambda { param, ty, .. } => {
+                Term::lambda(binder.unwrap_or_else(|| param.clone()), ty.clone(), next("body"))
+            }
+            Term::App { .. } => Term::app(next("function"), next("argument")),
+        }
+    }
+
+    fn same_node(&self, other: &Term) -> bool {
+        match (self, other) {
+            (Term::True, Term::True) | (Term::False, Term::False) => true,
+            (Term::If { .. }, Term::If { .. }) | (Term::App { .. }, Term::App { .. }) => true,
+            (Term::Lambda { ty: t, .. }, Term::Lambda { ty: u, .. }) => t == u,
+            _ => false,
+        }
     }
 }
 
@@ -181,14 +141,6 @@ impl NamedSubstitutionTerm for Term {
     fn substitute_name(&self, name: &str, replacement: &Term) -> Term {
         self.substitute(name, replacement)
     }
-}
-
-/// `base1`, `base2`, ... o primeiro que não está em `avoid`.
-fn fresh_name(base: &str, avoid: &BTreeSet<String>) -> String {
-    (1..)
-        .map(|n| format!("{base}{n}"))
-        .find(|candidate| !avoid.contains(candidate))
-        .expect("infinite iterator")
 }
 
 /// Átomos não precisam de parênteses como argumento de uma aplicação.

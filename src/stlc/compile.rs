@@ -16,6 +16,7 @@ use std::marker::PhantomData;
 
 use crate::common::machine::{code, Compile, Instr, Program, Value as MachineValue};
 use crate::common::semantics::{LeftToRight, OrderPolicy, RightToLeft};
+use crate::common::outline::Located;
 use crate::common::Context;
 
 use super::terms::{Construct, Term};
@@ -45,12 +46,12 @@ fn go<O: OrderPolicy<Construct>>(
     term: &Term,
     ctx: &Context<()>,
     out: &mut Vec<Instr>,
-) -> Result<(), CompileError> {
+) -> Result<(), Located<CompileError>> {
     match term {
         Term::Var(name) => {
-            let index = ctx
-                .lookup_index(name)
-                .ok_or_else(|| CompileError::UnboundVariable { name: name.clone() })?;
+            let index = ctx.lookup_index(name).ok_or_else(|| {
+                Located::at(CompileError::UnboundVariable { name: name.clone() }, vec![])
+            })?;
             out.push(Instr::Access(index));
         }
 
@@ -58,11 +59,11 @@ fn go<O: OrderPolicy<Construct>>(
         Term::False => out.push(Instr::Bool(false)),
 
         Term::If { condition, then_branch, else_branch } => {
-            go::<O>(condition, ctx, out)?;
+            go::<O>(condition, ctx, out).map_err(|e| e.under(0))?;
 
             let (mut then_code, mut else_code) = (Vec::new(), Vec::new());
-            go::<O>(then_branch, ctx, &mut then_code)?;
-            go::<O>(else_branch, ctx, &mut else_code)?;
+            go::<O>(then_branch, ctx, &mut then_code).map_err(|e| e.under(1))?;
+            go::<O>(else_branch, ctx, &mut else_code).map_err(|e| e.under(2))?;
 
             out.push(Instr::Branch(code(then_code), code(else_code)));
         }
@@ -70,25 +71,25 @@ fn go<O: OrderPolicy<Construct>>(
         // o tipo do parâmetro é apagado
         Term::Lambda { param, body, .. } => {
             let mut inner = Vec::new();
-            go::<O>(body, &ctx.extend(param.clone(), ()), &mut inner)?;
+            go::<O>(body, &ctx.extend(param.clone(), ()), &mut inner).map_err(|e| e.under(0))?;
             out.push(Instr::Closure(code(inner)));
         }
 
         // convenção do Vm: função, argumento, apply
         Term::App { func, arg } => {
             if O::order(&Construct::App).left_first() {
-                go::<O>(func, ctx, out)?;
-                go::<O>(arg, ctx, out)?;
+                go::<O>(func, ctx, out).map_err(|e| e.under(0))?;
+                go::<O>(arg, ctx, out).map_err(|e| e.under(1))?;
             } else {
                 // `(closure: função; #0; apply); argumento; apply`: o argumento
                 // roda primeiro; o binder extra tem um nome que nenhuma
                 // variável do programa tem, e desloca os índices livres em 1
                 let mut inner = Vec::new();
-                go::<O>(func, &ctx.extend(String::new(), ()), &mut inner)?;
+                go::<O>(func, &ctx.extend(String::new(), ()), &mut inner).map_err(|e| e.under(0))?;
                 inner.push(Instr::Access(0));
                 inner.push(Instr::Apply);
                 out.push(Instr::Closure(code(inner)));
-                go::<O>(arg, ctx, out)?;
+                go::<O>(arg, ctx, out).map_err(|e| e.under(1))?;
             }
             out.push(Instr::Apply);
         }
@@ -104,8 +105,12 @@ impl<O: OrderPolicy<Construct>> Compile for StlcCompilerBy<O> {
 
     fn compile(term: &Term) -> Result<Program, CompileError> {
         let mut out = Vec::new();
-        go::<O>(term, &Context::empty(), &mut out)?;
+        go::<O>(term, &Context::empty(), &mut out).map_err(|located| located.error)?;
         Ok(Program::new(out))
+    }
+
+    fn error_path(term: &Term) -> Option<Vec<usize>> {
+        go::<O>(term, &Context::empty(), &mut Vec::new()).err().map(|located| located.path)
     }
 
     /// Booleanos correspondem a booleanos; uma closure, a uma abstração

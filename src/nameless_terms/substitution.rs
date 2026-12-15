@@ -7,8 +7,10 @@
 //!
 //! A redução beta segue a estratégia clássica:
 //!
-//!     (λ. body) argument
-//!       -> shift(-1, substitute(0, shift(1, argument), body))
+//! ```text
+//! (λ. body) argument
+//!   -> shift(-1, substitute(0, shift(1, argument), body))
+//! ```
 //!
 //! O deslocamento positivo prepara o argumento para ser inserido no corpo
 //! da abstração; o deslocamento negativo remove o nível do binder eliminado.
@@ -70,8 +72,10 @@ pub fn substitute(
 ///
 /// Esta operação implementa a substituição usada na regra beta:
 ///
-///     (λ. body) argument
-///       -> shift(-1, substitute(0, shift(1, argument), body))
+/// ```text
+/// (λ. body) argument
+///   -> shift(-1, substitute(0, shift(1, argument), body))
+/// ```
 ///
 /// O resultado é o corpo da abstração com o argumento inserido e o nível
 /// do binder removido.
@@ -188,13 +192,17 @@ mod tests {
 
     #[test]
     fn beta_reduces_constant_function() {
-        // (λ. λ. 1) (λ. 0) -> λ. 0
+        // (λ. λ. 1) (λ. 0) -> λ. (λ. 0): o índice 1 é o binder eliminado,
+        // então o argumento ocupa o seu lugar sob o λ restante.
         let term = Term::app(
             Term::abs(Term::abs(Term::var(1))),
             Term::identity(),
         );
 
-        assert_eq!(beta_reduce(&term), Some(Term::identity()));
+        assert_eq!(
+            beta_reduce(&term),
+            Some(Term::abs(Term::identity()))
+        );
     }
 
     #[test]

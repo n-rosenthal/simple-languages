@@ -20,6 +20,7 @@ use std::marker::PhantomData;
 use crate::common::machine::{code, Compile, Instr, Program, Value as MachineValue};
 use crate::common::semantics::{LeftToRight, OrderPolicy};
 
+use crate::common::outline::Located;
 use super::terms::{Construct, Term};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,13 +46,12 @@ fn go<O: OrderPolicy<Construct>>(
     term: &Term,
     names: &mut Vec<String>,
     out: &mut Vec<Instr>,
-) -> Result<(), CompileError> {
+) -> Result<(), Located<CompileError>> {
     match term {
         Term::Var(name) => {
-            let position = names
-                .iter()
-                .rposition(|bound| bound == name)
-                .ok_or_else(|| CompileError::UnboundVariable { name: name.clone() })?;
+            let position = names.iter().rposition(|bound| bound == name).ok_or_else(|| {
+                Located::at(CompileError::UnboundVariable { name: name.clone() }, vec![])
+            })?;
             out.push(Instr::Access(names.len() - 1 - position));
         }
         Term::Lambda { param, body } => {
@@ -59,24 +59,24 @@ fn go<O: OrderPolicy<Construct>>(
             names.push(param.clone());
             let result = go::<O>(body, names, &mut inner);
             names.pop();
-            result?;
+            result.map_err(|e| e.under(0))?;
             out.push(Instr::Closure(code(inner)));
         }
         Term::App { func, arg } => {
             if O::order(&Construct::App).left_first() {
-                go::<O>(func, names, out)?;
-                go::<O>(arg, names, out)?;
+                go::<O>(func, names, out).map_err(|e| e.under(0))?;
+                go::<O>(arg, names, out).map_err(|e| e.under(1))?;
             } else {
                 // o binder extra tem um nome que nenhuma variável do programa tem
                 let mut inner = Vec::new();
                 names.push(String::new());
                 let result = go::<O>(func, names, &mut inner);
                 names.pop();
-                result?;
+                result.map_err(|e| e.under(0))?;
                 inner.push(Instr::Access(0));
                 inner.push(Instr::Apply);
                 out.push(Instr::Closure(code(inner)));
-                go::<O>(arg, names, out)?;
+                go::<O>(arg, names, out).map_err(|e| e.under(1))?;
             }
             out.push(Instr::Apply);
         }
@@ -91,8 +91,12 @@ impl<O: OrderPolicy<Construct>> Compile for LambdaCompiler<O> {
 
     fn compile(term: &Term) -> Result<Program, CompileError> {
         let mut out = Vec::new();
-        go::<O>(term, &mut Vec::new(), &mut out)?;
+        go::<O>(term, &mut Vec::new(), &mut out).map_err(|located| located.error)?;
         Ok(Program::new(out))
+    }
+
+    fn error_path(term: &Term) -> Option<Vec<usize>> {
+        go::<O>(term, &mut Vec::new(), &mut Vec::new()).err().map(|located| located.path)
     }
 
     /// Uma closure corresponde a uma abstração (não há igualdade

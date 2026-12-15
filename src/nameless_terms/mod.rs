@@ -9,7 +9,9 @@
 //!
 //! Por exemplo, a identidade λx. x é representada por:
 //!
-//!     Abs(Var(0))
+//! ```text
+//! Abs(Var(0))
+//! ```
 //!
 //! Os índices de De Bruijn permitem comparar termos módulo renomeação
 //! de variáveis ligadas (α-equivalência), mas exigem operações de

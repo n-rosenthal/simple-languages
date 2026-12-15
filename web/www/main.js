@@ -44,30 +44,21 @@ document.head.append(
   Object.assign(document.createElement("link"), { rel: "stylesheet", href: "style-report.css" }),
 );
 
-const reportPanel = document.createElement("details");
-reportPanel.className = "report-panel";
-reportPanel.open = true;
-reportPanel.hidden = true;
-const reportTitle = document.createElement("summary");
-const reportBody = document.createElement("div");
-reportBody.id = "report";
-reportPanel.append(reportTitle, reportBody);
-el.log.after(reportPanel);
-
 /** Só termos soltos: comandos, programas (`;;`) e definições não têm relatório. */
-function showReport(line) {
+function analysisFor(line) {
   const isTerm =
     !line.startsWith(":") && !line.includes(";;") && !/^[\p{L}_][\w']*\s*=(?!=)/u.test(line);
-  if (!isTerm) return;
-
-  reportTitle.textContent = `Análise: ${line.length > 60 ? `${line.slice(0, 57)}…` : line}`;
+  if (!isTerm) return null;
   try {
-    renderReport(reportBody, JSON.parse(report(playground.language(), line)));
-  } catch (error) {
-    reportBody.textContent = `não foi possível montar a análise: ${error}`;
+    const data = JSON.parse(report(playground.language(), line));
+    return data.ok ? data : null; // erros de sintaxe: a saída textual já os mostra
+  } catch {
+    return null;
   }
-  reportPanel.hidden = false;
 }
+
+/** O modo atual escolhe a aba que abre primeiro. */
+const TAB_FOR_MODE = { small: "small", type: "type", big: "big", machine: "machine" };
 
 // --- histórico de linhas (setas ↑ ↓) ----------------------------------------
 
@@ -235,7 +226,7 @@ function renderBlocks(parent, flat) {
   }
 }
 
-function addEntry(input, kind, text, blocks = []) {
+function addEntry(input, kind, text, blocks = [], analysis = null) {
   const entry = document.createElement("div");
   entry.className = "entry";
 
@@ -249,7 +240,22 @@ function addEntry(input, kind, text, blocks = []) {
     entry.append(row);
   }
 
-  if (blocks.length > 0) renderBlocks(entry, blocks);
+  if (analysis) {
+    // a análise estruturada é a visão principal; a saída textual fica recolhida
+    const view = document.createElement("div");
+    view.className = "report";
+    renderReport(view, analysis, { tab: TAB_FOR_MODE[playground.mode()] });
+    entry.append(view);
+
+    const raw = document.createElement("details");
+    raw.className = "raw";
+    const label = document.createElement("summary");
+    label.textContent = "saída textual";
+    raw.append(label);
+    if (blocks.length > 0) renderBlocks(raw, blocks);
+    else if (text) addOutput(raw, kind, text);
+    entry.append(raw);
+  } else if (blocks.length > 0) renderBlocks(entry, blocks);
   else if (text) addOutput(entry, kind, text);
 
   el.log.append(entry);
@@ -431,8 +437,7 @@ function execute(line) {
     openLanguage(playground.language(), {}, { quiet: true });
   }
 
-  addEntry(line, kind, text, blocks);
-  showReport(line);
+  addEntry(line, kind, text, blocks, kind === "error" ? null : analysisFor(line));
   syncControls();
   renderDefinitions();
 
@@ -462,7 +467,6 @@ function openLanguage(name, params = {}, { quiet = false } = {}) {
   if (el.referencePanel.open) renderReference();
 
   if (!quiet) {
-    reportPanel.hidden = true;
     clearLog();
     inputHistory.length = 0;
     cursor = 0;

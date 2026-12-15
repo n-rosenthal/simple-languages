@@ -15,6 +15,7 @@ pub mod interpreter;
 pub mod document;
 pub mod outline;
 pub mod report;
+pub mod syntax;
 
 pub use context::Context;
 pub use diagnostic::{Diagnostic, Position};
