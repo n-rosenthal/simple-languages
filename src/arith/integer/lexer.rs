@@ -63,7 +63,7 @@ impl Lexer for ArithLexer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arith::ArithScanner;
+    use crate::arith::integer::ArithScanner;
     use crate::common::Scanner;
     use ArithTokenType::*;
 

@@ -24,7 +24,7 @@ pub type ParseError = crate::common::frontend::ParseError<StlcTokenType>;
 use StlcTokenType as T;
 
 /// Os tokens que começam um átomo, e portanto continuam uma aplicação.
-const APPLICATION_STARTS: &[StlcTokenType] =
+pub(super) const APPLICATION_STARTS: &[StlcTokenType] =
     &[T::Identifier, T::LParen, T::Lambda, T::True, T::False, T::If];
 
 /// Um único nível: `->`, associado à direita.
@@ -83,7 +83,7 @@ impl StlcParser {
     }
 
     /// type ::= atype ("->" type)?
-    fn parse_type(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
+    pub(super) fn parse_type(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
         parse_binary(stream, TYPE_LEVELS, &Self::parse_atomic_type, &|(), from, to| {
             Type::arrow(from, to)
         })

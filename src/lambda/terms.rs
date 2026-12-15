@@ -3,16 +3,17 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use crate::common::outline::Outline;
+
 use crate::common::semantics::substitution::NamedSubstitutionTerm;
 
-impl NamedSubstitutionTerm for Term {
-    fn substitute_name(&self, name: &str, value: &Self) -> Self {
-        // chama o método inerente `Term::substitute` (o mesmo que
-        // `Lambda::substitute` já usa em language.rs)
-        self.substitute(name, value)
-    }
+/// As construções com mais de um filho, para as
+/// [relações de ordem](crate::common::semantics::OrderPolicy): na aplicação,
+/// o filho 0 é a função e o filho 1, o argumento.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Construct {
+    App,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
@@ -119,6 +120,12 @@ impl Term {
     }
 }
 
+impl NamedSubstitutionTerm for Term {
+    fn substitute_name(&self, name: &str, replacement: &Term) -> Term {
+        self.substitute(name, replacement)
+    }
+}
+
 /// `base1`, `base2`, ... o primeiro que não está em `avoid`.
 fn fresh_name(base: &str, avoid: &BTreeSet<String>) -> String {
     (1..)
@@ -147,5 +154,15 @@ impl fmt::Display for Term {
             }
         }
     }
+}
 
+impl Term {
+    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
+    pub fn outline(&self) -> Outline {
+        match self {
+            Term::Var(name) => Outline::leaf(name.clone()),
+            Term::Lambda { param, body } => Outline::new(format!("λ{param}"), vec![body.outline()]),
+            Term::App { func, arg } => Outline::new("app", vec![func.outline(), arg.outline()]),
+        }
+    }
 }

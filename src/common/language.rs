@@ -116,6 +116,20 @@ pub trait Language {
         &[]
     }
 
+
+        /// O AST de `term` (rótulos e filhos na ordem do texto), para a página
+    /// mostrar a árvore e destacar o redex de cada passo. O padrão é não
+    /// oferecer a visão.
+    fn outline(_term: &Self::Term) -> Option<crate::common::outline::Outline> {
+        None
+    }
+
+    /// Onde cada subtermo de `source` está no texto (mesma forma que
+    /// [`Language::outline`]), para mostrar erros de tipo sob o trecho
+    /// culpado. O padrão não oferece posições.
+    fn spans(_source: &str) -> Option<crate::common::outline::SpanTree> {
+        None
+    }
 }
 
 /// O que uma linguagem define: quais semânticas existem (as demais são

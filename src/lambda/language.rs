@@ -1,13 +1,17 @@
 //! `lambda` como instância de [`Language`], uma por estratégia de avaliação.
-//! (…doc comment unchanged…)
+//!
+//! O que as estratégias têm em comum (sintaxe, parser, substituição,
+//! exemplos) está em [`Lambda`]. Cada estratégia ([`Strategy`]) só escolhe a
+//! sua semântica estrutural e diz quais das outras semânticas ela tem:
+//! só o call-by-value tem semântica natural e compilação para a máquina.
 
 use std::marker::PhantomData;
 
 use crate::common::frontend::{parse_source, FrontendError};
 use crate::common::language::{Example, Language, Syntax};
 use crate::common::machine::{Compile, NoCompile};
-use crate::common::semantics::{BigStep, NoBigStep, NoTyping, Step, Untyped};
 use crate::common::semantics::substitution::NamedDefinitions;
+use crate::common::semantics::{BigStep, NoBigStep, NoTyping, RightToLeft, Step, Untyped};
 
 use super::big_step::LambdaBigStep;
 use super::compile::LambdaCompiler;
@@ -17,15 +21,19 @@ use super::small_step::{CallByName, CallByValue, NormalOrder};
 use super::terms::Term;
 use super::{LambdaScanner, ScanError};
 
+/// O erro de qualquer estágio do front-end.
 pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
 
+/// Uma estratégia de avaliação: a semântica estrutural e o que mais existe.
 pub trait Strategy: Step<State = Term> + 'static {
+    /// O nome da linguagem no CLI.
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
 
     type Big: BigStep<Term = Term, Value = Term>;
     type Compiler: Compile<Source = Term, Value = Term>;
 
+    /// As categorias sintáticas específicas da estratégia (valores, formas normais).
     fn results() -> &'static [Syntax];
 }
 
@@ -36,6 +44,19 @@ impl Strategy for CallByValue {
 
     type Big = LambdaBigStep;
     type Compiler = LambdaCompiler;
+
+    fn results() -> &'static [Syntax] {
+        &[Syntax { title: "valores", meta: "v", productions: &[r"\lambda x.\, t"] }]
+    }
+}
+
+impl Strategy for CallByValue<RightToLeft> {
+    const NAME: &'static str = "lambda-rtl";
+    const DESCRIPTION: &'static str =
+        "untyped lambda calculus, call-by-value, right to left (TAPL ch. 5.3): the argument is evaluated before the function";
+
+    type Big = LambdaBigStep<RightToLeft>;
+    type Compiler = LambdaCompiler<RightToLeft>;
 
     fn results() -> &'static [Syntax] {
         &[Syntax { title: "valores", meta: "v", productions: &[r"\lambda x.\, t"] }]
@@ -79,9 +100,11 @@ impl Strategy for NormalOrder {
     }
 }
 
+/// O cálculo λ sem tipos, com a estratégia `S`.
 pub struct Lambda<S>(PhantomData<fn() -> S>);
 
 pub type LambdaValue = Lambda<CallByValue>;
+pub type LambdaRtl = Lambda<CallByValue<RightToLeft>>;
 pub type LambdaName = Lambda<CallByName>;
 pub type LambdaNormal = Lambda<NormalOrder>;
 
@@ -110,6 +133,10 @@ const EXAMPLES: &[Example] = &[
     },
     Example { title: "ω: diverge em todas", source: "(λx. x x) (λx. x x)" },
     Example { title: "Variável livre (trava)", source: "x (λy. y)" },
+    Example {
+        title: "A ordem importa: função travada e argumento que diverge (só lambda-rtl diverge)",
+        source: "x ((λz. z z) (λz. z z))",
+    },
 ];
 
 const TERMS: Syntax = Syntax {
@@ -119,6 +146,14 @@ const TERMS: Syntax = Syntax {
 };
 
 impl<S: Strategy> Language for Lambda<S> {
+    fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
+        super::spans::spans(source)
+    }
+
+    fn outline(term: &Self::Term) -> Option<crate::common::outline::Outline> {
+        Some(term.outline())
+    }
+
     const NAME: &'static str = S::NAME;
     const DESCRIPTION: &'static str = S::DESCRIPTION;
     const SUPPORTS_DEFINITIONS: bool = true;
@@ -145,6 +180,8 @@ impl<S: Strategy> Language for Lambda<S> {
     }
 
     fn syntax() -> &'static [Syntax] {
+        // `Language::syntax` devolve uma fatia estática: monta-se uma vez por estratégia.
+        // As categorias são poucas, então vazamos a fatia (uma por tipo, uma vez).
         use std::collections::HashMap;
         use std::sync::{Mutex, OnceLock};
 

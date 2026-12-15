@@ -1,35 +1,8 @@
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BinaryOp {
-    Add,
-    Sub,
-    Mul,
-    LessThan,
-    Equal,
-    And,
-    Or,
-}
+use crate::common::outline::Outline;
 
-impl BinaryOp {
-    pub fn symbol(self) -> &'static str {
-        match self {
-            BinaryOp::Add => "+",
-            BinaryOp::Sub => "-",
-            BinaryOp::Mul => "*",
-            BinaryOp::LessThan => "<",
-            BinaryOp::Equal => "==",
-            BinaryOp::And => "&&",
-            BinaryOp::Or => "||",
-        }
-    }
-}
-
-impl fmt::Display for BinaryOp {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.symbol())
-    }
-}
+pub use crate::arith::operator::BinaryOp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
@@ -90,6 +63,23 @@ impl fmt::Display for Term {
             Term::If { condition, then_branch, else_branch } => {
                 write!(f, "if {condition} then {then_branch} else {else_branch}")
             }
+        }
+    }
+}
+
+impl Term {
+    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
+    pub fn outline(&self) -> Outline {
+        match self {
+            Term::Integer(n) => Outline::leaf(n.to_string()),
+            Term::Boolean(b) => Outline::leaf(b.to_string()),
+            Term::Binary { op, lhs, rhs } => {
+                Outline::new(op.symbol(), vec![lhs.outline(), rhs.outline()])
+            }
+            Term::If { condition, then_branch, else_branch } => Outline::new(
+                "if",
+                vec![condition.outline(), then_branch.outline(), else_branch.outline()],
+            ),
         }
     }
 }

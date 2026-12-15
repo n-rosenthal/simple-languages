@@ -21,7 +21,7 @@ use ArithTokenType as T;
 pub type TokenStream<'a> = crate::common::frontend::TokenStream<'a, ArithTokenType>;
 pub type ParseError = crate::common::frontend::ParseError<ArithTokenType>;
 
-const LEVELS: &[Level<ArithTokenType, BinaryOp>] = &[
+pub(super) const LEVELS: &[Level<ArithTokenType, BinaryOp>] = &[
     Level::left(&[(T::Or, BinaryOp::Or)]),
     Level::left(&[(T::And, BinaryOp::And)]),
     Level::left(&[(T::Equal, BinaryOp::Equal)]),
@@ -87,7 +87,7 @@ impl Parser for ArithParser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arith::{ArithLexer, ArithScanner};
+    use crate::arith::integer::{ArithLexer, ArithScanner};
     use crate::common::{Lexer, Scanner};
 
     fn parse(source: &str) -> Result<Term, ParseError> {

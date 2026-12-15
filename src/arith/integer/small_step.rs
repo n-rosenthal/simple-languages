@@ -3,7 +3,7 @@
 //! Um termo em que nenhuma regra se aplica e que não é valor (`true + 1`,
 //! `if 1 then ...`) está *travado*: é um resultado normal, não um erro.
 
-use crate::common::semantics::{Step, Transition};
+use crate::common::semantics::{Path, Step, Transition};
 
 use super::terms::Term;
 use super::values::{apply, Value};
@@ -54,46 +54,49 @@ impl ArithSmallStep {
     /// As regras de congruência recorrem a subtermos; se cada nível montasse
     /// uma `Transition` (clonando o termo), um passo custaria O(n²) numa
     /// cadeia `1 + 1 + ... + 1`.
-    fn reduce(term: &Term) -> Option<(SmallStepRule, Term)> {
+    fn reduce(term: &Term) -> Option<(SmallStepRule, Term, Path)> {
         match term {
             Term::Integer(_) | Term::Boolean(_) => None,
 
             Term::Binary { op, lhs, rhs } => {
                 // E-Bin1: reduz o lado esquerdo primeiro. Se ele trava, o termo trava.
                 if !lhs.is_value() {
-                    let (_, inner) = Self::reduce(lhs)?;
+                    let (_, inner, mut path) = Self::reduce(lhs)?;
+                    path.insert(0, 0);
                     let next = Term::binary(*op, inner, (**rhs).clone());
-                    return Some((SmallStepRule::BinaryLeft, next));
+                    return Some((SmallStepRule::BinaryLeft, next, path));
                 }
 
                 // E-Bin2: a esquerda já é valor, reduz a direita
                 if !rhs.is_value() {
-                    let (_, inner) = Self::reduce(rhs)?;
+                    let (_, inner, mut path) = Self::reduce(rhs)?;
+                    path.insert(0, 1);
                     let next = Term::binary(*op, (**lhs).clone(), inner);
-                    return Some((SmallStepRule::BinaryRight, next));
+                    return Some((SmallStepRule::BinaryRight, next, path));
                 }
 
                 // E-BinConst: ambos são valores. Operandos incompatíveis não
                 // têm regra: o termo trava.
                 let result = apply(*op, value_of(lhs)?, value_of(rhs)?)?;
-                Some((SmallStepRule::BinaryCompute, result.into()))
+                Some((SmallStepRule::BinaryCompute, result.into(), vec![]))
             }
 
             Term::If { condition, then_branch, else_branch } => match **condition {
                 // E-IfTrue / E-IfFalse
-                Term::Boolean(true) => Some((SmallStepRule::IfTrue, (**then_branch).clone())),
-                Term::Boolean(false) => Some((SmallStepRule::IfFalse, (**else_branch).clone())),
+                Term::Boolean(true) => Some((SmallStepRule::IfTrue, (**then_branch).clone(), vec![])),
+                Term::Boolean(false) => Some((SmallStepRule::IfFalse, (**else_branch).clone(), vec![])),
                 // `1` como condição: travado
                 Term::Integer(_) => None,
                 // E-If: reduz a condição
                 _ => {
-                    let (_, inner) = Self::reduce(condition)?;
+                    let (_, inner, mut path) = Self::reduce(condition)?;
+                    path.insert(0, 0);
                     let next = Term::if_then_else(
                         inner,
                         (**then_branch).clone(),
                         (**else_branch).clone(),
                     );
-                    Some((SmallStepRule::IfCongruence, next))
+                    Some((SmallStepRule::IfCongruence, next, path))
                 }
             },
         }
@@ -109,15 +112,15 @@ impl Step for ArithSmallStep {
     }
 
     fn step(term: &Term) -> Option<Transition<SmallStepRule, Term>> {
-        let (rule, next) = Self::reduce(term)?;
-        Some(Transition::new(rule, term.clone(), next))
+        let (rule, next, path) = Self::reduce(term)?;
+        Some(Transition::new(rule, term.clone(), next).at(path))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arith::terms::BinaryOp;
+    use crate::arith::integer::terms::BinaryOp;
     use crate::common::semantics::run;
 
     fn int(n: i64) -> Term {

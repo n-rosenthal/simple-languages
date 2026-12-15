@@ -6,14 +6,19 @@
 //!      (E-Abs)                        t1 t2 ⇓ v
 //! ```
 //!
+//! A ordem em que `t1` e `t2` são avaliados é a da política `O`
+//! ([`OrderPolicy`]): só muda qual erro (ou qual divergência) vem primeiro. As
+//! premissas da derivação ficam sempre na ordem do texto da regra.
+//!
 //! Termo travado e termo divergente não têm derivação. Para que a recursão
 //! não estoure a pilha há um limite de profundidade ([`MAX_DEPTH`]).
 
 use std::fmt;
+use std::marker::PhantomData;
 
-use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation};
+use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation, LeftToRight, OrderPolicy};
 
-use super::terms::Term;
+use super::terms::{Construct, Term};
 
 /// Profundidade máxima da derivação (protege contra ω e contra a pilha
 /// pequena do WebAssembly).
@@ -57,9 +62,9 @@ impl fmt::Display for EvalError {
 
 impl std::error::Error for EvalError {}
 
-pub struct LambdaBigStep;
+pub struct LambdaBigStep<O = LeftToRight>(PhantomData<fn() -> O>);
 
-impl LambdaBigStep {
+impl<O: OrderPolicy<Construct>> LambdaBigStep<O> {
     fn eval(term: &Term, depth: usize) -> Result<EvalDerivation<Self>, EvalError> {
         if depth > MAX_DEPTH {
             return Err(EvalError::TooDeep { limit: MAX_DEPTH });
@@ -74,8 +79,13 @@ impl LambdaBigStep {
             )),
 
             Term::App { func, arg } => {
-                let func_derivation = Self::eval(func, depth + 1)?;
-                let arg_derivation = Self::eval(arg, depth + 1)?;
+                let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
+                    let func_derivation = Self::eval(func, depth + 1)?;
+                    (func_derivation, Self::eval(arg, depth + 1)?)
+                } else {
+                    let arg_derivation = Self::eval(arg, depth + 1)?;
+                    (Self::eval(func, depth + 1)?, arg_derivation)
+                };
 
                 let (param, body) = match &func_derivation.conclusion.value {
                     Term::Lambda { param, body } => (param.clone(), body.clone()),
@@ -95,7 +105,7 @@ impl LambdaBigStep {
     }
 }
 
-impl BigStep for LambdaBigStep {
+impl<O: OrderPolicy<Construct>> BigStep for LambdaBigStep<O> {
     type Term = Term;
     type Value = Term;
     type Rule = EvalRule;

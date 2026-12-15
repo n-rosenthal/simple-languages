@@ -1,6 +1,6 @@
 use crate::common::ToLatex;
 
-use super::terms::{BinaryOp, Term};
+use super::terms::Term;
 use super::types::Type;
 use super::values::Value;
 
@@ -20,19 +20,6 @@ impl ToLatex for Value {
     }
 }
 
-impl ToLatex for BinaryOp {
-    fn to_latex(&self) -> String {
-        match self {
-            BinaryOp::Add => "+".to_string(),
-            BinaryOp::Sub => "-".to_string(),
-            BinaryOp::Mul => r"\times".to_string(),
-            BinaryOp::LessThan => "<".to_string(),
-            BinaryOp::Equal => "=".to_string(),
-            BinaryOp::And => r"\wedge".to_string(),
-            BinaryOp::Or => r"\vee".to_string(),
-        }
-    }
-}
 
 impl ToLatex for Term {
     fn to_latex(&self) -> String {

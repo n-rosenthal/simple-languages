@@ -26,6 +26,13 @@ pub fn languages() -> Vec<String> {
     registry::names().into_iter().map(String::from).collect()
 }
 
+/// O relatório estruturado (JSON) de `source`: abas, passos e árvores.
+#[wasm_bindgen]
+pub fn report(language: &str, source: &str) -> Result<String, JsError> {
+    registry::report(language, source)
+        .ok_or_else(|| JsError::new(&format!("unknown language `{language}`")))
+}
+
 /// Os nomes dos modos (`full`, `type`, `small`, ...).
 #[wasm_bindgen]
 pub fn modes() -> Vec<String> {
@@ -205,9 +212,18 @@ mod tests {
 
     #[test]
     fn lists_the_registered_languages_and_modes() {
-        assert_eq!(languages(), vec!["arith", "stlc"]);
+        let names = languages();
+        assert_eq!(names.first().map(String::as_str), Some("arith"));
+        assert!(names.contains(&"stlc".to_string()));
         assert_eq!(modes().first().map(String::as_str), Some("parse"));
         assert!(modes().contains(&"machine".to_string()));
+    }
+
+    #[test]
+    fn the_report_is_json_for_known_languages_only() {
+        let json = registry::report("stlc", "λx:A. x").unwrap();
+        assert!(json.starts_with('{') && json.contains("\"language\":\"stlc\""));
+        assert!(registry::report("nope", "x").is_none());
     }
 
     #[test]

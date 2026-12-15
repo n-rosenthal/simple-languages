@@ -73,6 +73,7 @@ mod tests {
     use super::*;
     use crate::common::machine::Vm;
     use crate::common::machine::Machine;
+
     fn int(n: i64) -> Term {
         Term::integer(n)
     }

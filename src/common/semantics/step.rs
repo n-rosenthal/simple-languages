@@ -44,11 +44,24 @@ pub struct Transition<R, S> {
     pub rule: R,
     pub from: S,
     pub to: S,
+    /// Onde, em `from`, a regra foi aplicada: a lista de índices de filho
+    /// (na ordem de [`Outline`](crate::common::outline::Outline)) da raiz até
+    /// o redex. Vazio = a raiz. `None` nas semânticas que não registram isso.
+    pub redex: Option<Path>,
 }
+
+/// Um caminho da raiz de um termo até um subtermo: índices de filho.
+pub type Path = Vec<usize>;
 
 impl<R, S> Transition<R, S> {
     pub fn new(rule: R, from: S, to: S) -> Self {
-        Self { rule, from, to }
+        Self { rule, from, to, redex: None }
+    }
+
+    /// Registra onde (em `from`) a regra foi aplicada.
+    pub fn at(mut self, path: Path) -> Self {
+        self.redex = Some(path);
+        self
     }
 }
 

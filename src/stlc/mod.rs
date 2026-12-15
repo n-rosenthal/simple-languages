@@ -6,6 +6,7 @@ pub mod token;
 pub mod terms;
 pub mod types;
 pub mod parser;
+pub mod spans;
 pub mod typing;
 pub mod small_step;
 pub mod big_step;
@@ -13,15 +14,15 @@ pub mod compile;
 pub mod language;
 mod latex_impls;
 
-pub use big_step::{EvalError, EvalRule, StlcBigStep};
-pub use compile::{CompileError, StlcCompiler};
-pub use language::{Stlc, SyntaxError};
+pub use big_step::{EvalError, EvalRule, StlcBigStep, StlcBigStepBy, StlcBigStepRtl};
+pub use compile::{CompileError, StlcCompiler, StlcCompilerBy, StlcCompilerRtl};
+pub use language::{Flavor, Stlc, StlcBy, StlcRtl, SyntaxError};
 pub use lexer::StlcLexer;
 pub use parser::StlcParser;
 pub use scanner::StlcScanner;
-pub use small_step::{StlcSmallStep, StepRule};
-pub use terms::Term;
-pub use typing::{StlcTyping, TypeError, TypingRule};
+pub use small_step::{StepRtlRule, StepRule, StlcSmallStep, StlcSmallStepBy, StlcSmallStepRtl};
+pub use terms::{Construct, Term};
+pub use typing::{StlcTyping, StlcTypingBy, StlcTypingRtl, TypeError, TypingRule};
 pub use types::Type;
 
 /// Termos de exemplo compartilhados pelos testes de `lambda`.

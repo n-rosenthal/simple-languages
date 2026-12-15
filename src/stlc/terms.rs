@@ -1,7 +1,19 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use crate::common::outline::Outline;
+
+use crate::common::semantics::substitution::NamedSubstitutionTerm;
+
 use super::types::Type;
+
+/// As construções cuja ordem de visita dos filhos a linguagem parametriza
+/// ([`OrderPolicy`](crate::common::semantics::OrderPolicy)). Na aplicação, o
+/// filho 0 é a função e o filho 1, o argumento.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Construct {
+    App,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
@@ -165,6 +177,12 @@ impl Term {
     }
 }
 
+impl NamedSubstitutionTerm for Term {
+    fn substitute_name(&self, name: &str, replacement: &Term) -> Term {
+        self.substitute(name, replacement)
+    }
+}
+
 /// `base1`, `base2`, ... o primeiro que não está em `avoid`.
 fn fresh_name(base: &str, avoid: &BTreeSet<String>) -> String {
     (1..)
@@ -272,5 +290,24 @@ mod tests {
         assert!(!parse("λx:A. z").alpha_eq(&parse("λx:A. w"))); // livres diferentes
         assert!(parse("λx:Bool. if x then x else false").alpha_eq(&parse("λy:Bool. if y then y else false")));
         assert!(!parse("true").alpha_eq(&parse("false")));
+    }
+}
+
+impl Term {
+    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
+    pub fn outline(&self) -> Outline {
+        match self {
+            Term::Var(name) => Outline::leaf(name.clone()),
+            Term::True => Outline::leaf("true"),
+            Term::False => Outline::leaf("false"),
+            Term::If { condition, then_branch, else_branch } => Outline::new(
+                "if",
+                vec![condition.outline(), then_branch.outline(), else_branch.outline()],
+            ),
+            Term::Lambda { param, ty, body } => {
+                Outline::new(format!("λ{param}:{ty}"), vec![body.outline()])
+            }
+            Term::App { func, arg } => Outline::new("app", vec![func.outline(), arg.outline()]),
+        }
     }
 }

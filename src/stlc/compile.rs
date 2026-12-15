@@ -12,11 +12,13 @@
 //! fechados.
 
 use std::fmt;
+use std::marker::PhantomData;
 
 use crate::common::machine::{code, Compile, Instr, Program, Value as MachineValue};
+use crate::common::semantics::{LeftToRight, OrderPolicy, RightToLeft};
 use crate::common::Context;
 
-use super::terms::Term;
+use super::terms::{Construct, Term};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompileError {
@@ -33,9 +35,17 @@ impl fmt::Display for CompileError {
 
 impl std::error::Error for CompileError {}
 
-pub struct StlcCompiler;
+/// O compilador com a ordem `O` de avaliação de função e argumento.
+pub struct StlcCompilerBy<O = LeftToRight>(PhantomData<fn() -> O>);
 
-fn go(term: &Term, ctx: &Context<()>, out: &mut Vec<Instr>) -> Result<(), CompileError> {
+pub type StlcCompiler = StlcCompilerBy<LeftToRight>;
+pub type StlcCompilerRtl = StlcCompilerBy<RightToLeft>;
+
+fn go<O: OrderPolicy<Construct>>(
+    term: &Term,
+    ctx: &Context<()>,
+    out: &mut Vec<Instr>,
+) -> Result<(), CompileError> {
     match term {
         Term::Var(name) => {
             let index = ctx
@@ -48,11 +58,11 @@ fn go(term: &Term, ctx: &Context<()>, out: &mut Vec<Instr>) -> Result<(), Compil
         Term::False => out.push(Instr::Bool(false)),
 
         Term::If { condition, then_branch, else_branch } => {
-            go(condition, ctx, out)?;
+            go::<O>(condition, ctx, out)?;
 
             let (mut then_code, mut else_code) = (Vec::new(), Vec::new());
-            go(then_branch, ctx, &mut then_code)?;
-            go(else_branch, ctx, &mut else_code)?;
+            go::<O>(then_branch, ctx, &mut then_code)?;
+            go::<O>(else_branch, ctx, &mut else_code)?;
 
             out.push(Instr::Branch(code(then_code), code(else_code)));
         }
@@ -60,14 +70,26 @@ fn go(term: &Term, ctx: &Context<()>, out: &mut Vec<Instr>) -> Result<(), Compil
         // o tipo do parâmetro é apagado
         Term::Lambda { param, body, .. } => {
             let mut inner = Vec::new();
-            go(body, &ctx.extend(param.clone(), ()), &mut inner)?;
+            go::<O>(body, &ctx.extend(param.clone(), ()), &mut inner)?;
             out.push(Instr::Closure(code(inner)));
         }
 
         // convenção do Vm: função, argumento, apply
         Term::App { func, arg } => {
-            go(func, ctx, out)?;
-            go(arg, ctx, out)?;
+            if O::order(&Construct::App).left_first() {
+                go::<O>(func, ctx, out)?;
+                go::<O>(arg, ctx, out)?;
+            } else {
+                // `(closure: função; #0; apply); argumento; apply`: o argumento
+                // roda primeiro; o binder extra tem um nome que nenhuma
+                // variável do programa tem, e desloca os índices livres em 1
+                let mut inner = Vec::new();
+                go::<O>(func, &ctx.extend(String::new(), ()), &mut inner)?;
+                inner.push(Instr::Access(0));
+                inner.push(Instr::Apply);
+                out.push(Instr::Closure(code(inner)));
+                go::<O>(arg, ctx, out)?;
+            }
             out.push(Instr::Apply);
         }
     }
@@ -75,14 +97,14 @@ fn go(term: &Term, ctx: &Context<()>, out: &mut Vec<Instr>) -> Result<(), Compil
     Ok(())
 }
 
-impl Compile for StlcCompiler {
+impl<O: OrderPolicy<Construct>> Compile for StlcCompilerBy<O> {
     type Source = Term;
     type Value = Term;
     type Error = CompileError;
 
     fn compile(term: &Term) -> Result<Program, CompileError> {
         let mut out = Vec::new();
-        go(term, &Context::empty(), &mut out)?;
+        go::<O>(term, &Context::empty(), &mut out)?;
         Ok(Program::new(out))
     }
 

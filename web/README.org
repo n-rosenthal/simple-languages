@@ -155,3 +155,10 @@ rules! {
     }
 }
 #+end_src
+
+* Relatório estruturado (abas e stepper)
+=report(language, source)= devolve JSON (ver =src/common/report.rs=);
+=www/report-view.js= o apresenta (=renderReport(container, JSON.parse(...))=).
+O foco do passo a passo é aproximado (diff do texto impresso).
+Cada passo traz =redex= (caminho exato) e =ast= (AST com o redex marcado);
+inclua =www/style-report.css= para o destaque.

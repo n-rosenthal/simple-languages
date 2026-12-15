@@ -4,6 +4,8 @@ use std::fmt;
 
 use crate::common::semantics::{Derivation, Typed, Typing, TypingDerivation};
 
+use crate::common::outline::Located;
+
 use super::terms::{BinaryOp, Term};
 use super::types::Type;
 
@@ -102,6 +104,17 @@ impl Typing for ArithTyping {
     type Error = TypeError;
 
     fn check(term: &Term) -> Result<TypingDerivation<Self>, TypeError> {
+        Self::locate(term).map_err(|located| located.error)
+    }
+
+    fn error_path(term: &Term) -> Option<Vec<usize>> {
+        Self::locate(term).err().map(|located| located.path)
+    }
+}
+
+impl ArithTyping {
+    /// `check`, mas o erro diz qual subtermo é o culpado (caminho de filhos).
+    fn locate(term: &Term) -> Result<TypingDerivation<Self>, Located<TypeError>> {
         match term {
             Term::Integer(_) => Ok(Derivation::axiom(
                 Typed::closed(term.clone(), Type::Integer),
@@ -114,11 +127,13 @@ impl Typing for ArithTyping {
             )),
 
             Term::Binary { op, lhs, rhs } => {
-                let left = Self::check(lhs)?;
-                let right = Self::check(rhs)?;
+                let left = Self::locate(lhs).map_err(|e| e.under(0))?;
+                let right = Self::locate(rhs).map_err(|e| e.under(1))?;
 
+                // operandos incompatíveis: o culpado é o operador (este nó)
                 let (ty, rule) =
-                    Self::check_binary(*op, left.conclusion.ty, right.conclusion.ty)?;
+                    Self::check_binary(*op, left.conclusion.ty, right.conclusion.ty)
+                        .map_err(|error| Located::at(error, vec![]))?;
 
                 Ok(Derivation::node(
                     Typed::closed(term.clone(), ty),
@@ -128,18 +143,24 @@ impl Typing for ArithTyping {
             }
 
             Term::If { condition, then_branch, else_branch } => {
-                let condition = Self::check(condition)?;
+                let condition = Self::locate(condition).map_err(|e| e.under(0))?;
                 if condition.conclusion.ty != Type::Boolean {
-                    return Err(TypeError::InvalidCondition { found: condition.conclusion.ty });
+                    return Err(Located::at(
+                        TypeError::InvalidCondition { found: condition.conclusion.ty },
+                        vec![0],
+                    ));
                 }
 
-                let then_branch = Self::check(then_branch)?;
-                let else_branch = Self::check(else_branch)?;
+                let then_branch = Self::locate(then_branch).map_err(|e| e.under(1))?;
+                let else_branch = Self::locate(else_branch).map_err(|e| e.under(2))?;
                 if then_branch.conclusion.ty != else_branch.conclusion.ty {
-                    return Err(TypeError::BranchTypeMismatch {
-                        then_type: then_branch.conclusion.ty,
-                        else_type: else_branch.conclusion.ty,
-                    });
+                    return Err(Located::at(
+                        TypeError::BranchTypeMismatch {
+                            then_type: then_branch.conclusion.ty,
+                            else_type: else_branch.conclusion.ty,
+                        },
+                        vec![2],
+                    ));
                 }
 
                 let ty = then_branch.conclusion.ty;

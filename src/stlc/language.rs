@@ -2,33 +2,53 @@
 
 use crate::common::frontend::{parse_source, FrontendError};
 use crate::common::language::{Example, Language, Syntax};
-
-
-use crate::common::semantics::substitution::NamedSubstitutionTerm;
 use crate::common::semantics::substitution::NamedDefinitions;
-use super::big_step::StlcBigStep;
-use super::compile::StlcCompiler;
+
+use std::marker::PhantomData;
+
+use crate::common::semantics::{LeftToRight, OrderPolicy, RightToLeft, Step};
+
+use super::big_step::StlcBigStepBy;
+use super::compile::StlcCompilerBy;
 use super::lexer::{StlcLexer, LexError};
 use super::parser::{StlcParser, ParseError};
 use super::scanner::{StlcScanner, ScanError};
-use super::small_step::StlcSmallStep;
-use super::terms::Term;
-use super::typing::StlcTyping;
+use super::small_step::StlcSmallStepBy;
+use super::terms::{Construct, Term};
+use super::typing::StlcTypingBy;
 use super::types::Type;
-
-
-impl NamedSubstitutionTerm for Term {
-    fn substitute_name(&self, name: &str, value: &Self) -> Self {
-        self.substitute(name, value)   // inherent `Term::substitute`
-    }
-}
 
 /// O erro de qualquer estágio do front-end.
 pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
 
+/// A ordem de avaliação de uma aplicação: o nome da linguagem e a semântica
+/// estrutural (as regras `E-App1`/`E-App2` mudam de premissas com a ordem).
+pub trait Flavor: OrderPolicy<Construct> {
+    const NAME: &'static str;
+    const DESCRIPTION: &'static str;
+    type Small: Step<State = Term>;
+}
+
+impl Flavor for LeftToRight {
+    const NAME: &'static str = "stlc";
+    const DESCRIPTION: &'static str =
+        "simply typed lambda calculus with Bool, call-by-value (TAPL chs. 9-10); type λ or a backslash";
+    type Small = StlcSmallStepBy<LeftToRight>;
+}
+
+impl Flavor for RightToLeft {
+    const NAME: &'static str = "stlc-rtl";
+    const DESCRIPTION: &'static str =
+        "simply typed lambda calculus with Bool, call-by-value, argument evaluated before the function";
+    type Small = StlcSmallStepBy<RightToLeft>;
+}
+
 /// O cálculo λ simplesmente tipado com booleanos (TAPL, caps. 9 e 10),
-/// call-by-value.
-pub struct Stlc;
+/// call-by-value, com a ordem de avaliação `O`.
+pub struct StlcBy<O>(PhantomData<fn() -> O>);
+
+pub type Stlc = StlcBy<LeftToRight>;
+pub type StlcRtl = StlcBy<RightToLeft>;
 
 const EXAMPLES: &[Example] = &[
     Example { title: "Identidade", source: "λx:A. x" },
@@ -44,7 +64,7 @@ const EXAMPLES: &[Example] = &[
         title: "Programa: definições e uso (instruções separadas por `;;`)",
         source: "not = λb:Bool. if b then false else true ;; twice = λf:Bool->Bool. λb:Bool. f (f b) ;; twice not true",
     },
-    Example { title: "Substituição sem captura (termo aberto)", source: "(λx:A. λy:A. x) (λz:A. y)" },
+    Example { title: "Substituição sem captura (só sob λ: renomeia o binder)", source: "λy:A. (λx:A. λy:A. x) y" },
     Example { title: "Erro de tipo", source: "(λx:Bool. x) (λy:Bool. y)" },
     Example { title: "Condição que não é Bool", source: "if (λx:Bool. x) then true else false" },
     Example { title: "Aplicar um booleano (trava)", source: "true false" },
@@ -78,23 +98,23 @@ const SYNTAX: &[Syntax] = &[
     Syntax { title: "contextos", meta: r"\Gamma", productions: &[r"\emptyset", r"\Gamma,\, x{:}T"] },
 ];
 
-impl Language for Stlc {
-    const NAME: &'static str = "stlc";
-    const DESCRIPTION: &'static str =
-        "simply typed lambda calculus with Bool, call-by-value (TAPL chs. 9-10); type λ or a backslash";
+impl<O: Flavor> Language for StlcBy<O> {
+    const NAME: &'static str = O::NAME;
+    const DESCRIPTION: &'static str = O::DESCRIPTION;
     const SUPPORTS_DEFINITIONS: bool = true;
 
-    type Definitions = NamedDefinitions;
     type Term = Term;
     type Type = Type;
     type Value = Term;
 
     type SyntaxError = SyntaxError;
 
-    type Typing = StlcTyping;
-    type Small = StlcSmallStep;
-    type Big = StlcBigStep;
-    type Compiler = StlcCompiler;
+    type Typing = StlcTypingBy<O>;
+    type Small = O::Small;
+    type Big = StlcBigStepBy<O>;
+    type Compiler = StlcCompilerBy<O>;
+
+    type Definitions = NamedDefinitions;
 
     fn parse(source: &str) -> Result<Term, SyntaxError> {
         parse_source::<StlcScanner, StlcLexer, StlcParser>(source)
@@ -106,6 +126,14 @@ impl Language for Stlc {
 
     fn syntax() -> &'static [Syntax] {
         SYNTAX
+    }
+
+    fn outline(term: &Term) -> Option<crate::common::outline::Outline> {
+        Some(term.outline())
+    }
+
+    fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
+        super::spans::spans(source)
     }
 
     fn substitute(term: &Term, name: &str, value: &Term) -> Term {

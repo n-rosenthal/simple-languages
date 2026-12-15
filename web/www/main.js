@@ -3,7 +3,8 @@
 // Toda a lógica (parser, tipos, semânticas, máquina) roda em Rust, compilado
 // para WebAssembly. Este arquivo só liga a interface a `Playground.submit`.
 
-import init, { Playground, languages, modes } from "./pkg/simple_languages_web.js";
+import init, { Playground, languages, modes, report } from "./pkg/simple_languages_web.js";
+import { renderReport } from "./report-view.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,6 +34,40 @@ const katex = window.katex;
 
 let playground = null;
 let lastTerm = "";
+
+// --- análise estruturada (abas, passo a passo, AST, derivações) --------------
+//
+// O painel e o CSS são criados aqui, para não mexer no HTML. Tudo o que ele
+// mostra vem do relatório JSON do Rust (`report`); este arquivo só o apresenta.
+
+document.head.append(
+  Object.assign(document.createElement("link"), { rel: "stylesheet", href: "style-report.css" }),
+);
+
+const reportPanel = document.createElement("details");
+reportPanel.className = "report-panel";
+reportPanel.open = true;
+reportPanel.hidden = true;
+const reportTitle = document.createElement("summary");
+const reportBody = document.createElement("div");
+reportBody.id = "report";
+reportPanel.append(reportTitle, reportBody);
+el.log.after(reportPanel);
+
+/** Só termos soltos: comandos, programas (`;;`) e definições não têm relatório. */
+function showReport(line) {
+  const isTerm =
+    !line.startsWith(":") && !line.includes(";;") && !/^[\p{L}_][\w']*\s*=(?!=)/u.test(line);
+  if (!isTerm) return;
+
+  reportTitle.textContent = `Análise: ${line.length > 60 ? `${line.slice(0, 57)}…` : line}`;
+  try {
+    renderReport(reportBody, JSON.parse(report(playground.language(), line)));
+  } catch (error) {
+    reportBody.textContent = `não foi possível montar a análise: ${error}`;
+  }
+  reportPanel.hidden = false;
+}
 
 // --- histórico de linhas (setas ↑ ↓) ----------------------------------------
 
@@ -397,6 +432,7 @@ function execute(line) {
   }
 
   addEntry(line, kind, text, blocks);
+  showReport(line);
   syncControls();
   renderDefinitions();
 
@@ -426,6 +462,7 @@ function openLanguage(name, params = {}, { quiet = false } = {}) {
   if (el.referencePanel.open) renderReference();
 
   if (!quiet) {
+    reportPanel.hidden = true;
     clearLog();
     inputHistory.length = 0;
     cursor = 0;

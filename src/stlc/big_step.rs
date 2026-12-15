@@ -20,10 +20,13 @@
 //! ([`MAX_DEPTH`]).
 
 use std::fmt;
+use std::marker::PhantomData;
 
-use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation};
+use crate::common::semantics::{
+    BigStep, Derivation, Eval, EvalDerivation, LeftToRight, OrderPolicy, RightToLeft,
+};
 
-use super::terms::Term;
+use super::terms::{Construct, Term};
 
 /// Profundidade máxima da derivação. O limite protege contra divergência
 /// (ω) e contra a pilha pequena do WebAssembly.
@@ -81,9 +84,15 @@ impl fmt::Display for EvalError {
 
 impl std::error::Error for EvalError {}
 
-pub struct StlcBigStep;
+/// `t ⇓ v` com a ordem `O` de avaliação de função e argumento (só muda
+/// qual erro, ou qual divergência, vem primeiro; as premissas da derivação
+/// ficam na ordem do texto da regra).
+pub struct StlcBigStepBy<O = LeftToRight>(PhantomData<fn() -> O>);
 
-impl StlcBigStep {
+pub type StlcBigStep = StlcBigStepBy<LeftToRight>;
+pub type StlcBigStepRtl = StlcBigStepBy<RightToLeft>;
+
+impl<O: OrderPolicy<Construct>> StlcBigStepBy<O> {
     fn eval(term: &Term, depth: usize) -> Result<EvalDerivation<Self>, EvalError> {
         if depth > MAX_DEPTH {
             return Err(EvalError::TooDeep { limit: MAX_DEPTH });
@@ -128,8 +137,15 @@ impl StlcBigStep {
 
             // E-App
             Term::App { func, arg } => {
-                let func_derivation = Self::eval(func, depth + 1)?;
-                let arg_derivation = Self::eval(arg, depth + 1)?;
+                let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
+                    let f = Self::eval(func, depth + 1)?;
+                    let a = Self::eval(arg, depth + 1)?;
+                    (f, a)
+                } else {
+                    let a = Self::eval(arg, depth + 1)?;
+                    let f = Self::eval(func, depth + 1)?;
+                    (f, a)
+                };
 
                 let (param, body) = match &func_derivation.conclusion.value {
                     Term::Lambda { param, body, .. } => (param.clone(), body.clone()),
@@ -152,7 +168,7 @@ impl StlcBigStep {
     }
 }
 
-impl BigStep for StlcBigStep {
+impl<O: OrderPolicy<Construct>> BigStep for StlcBigStepBy<O> {
     type Term = Term;
     type Value = Term;
     type Rule = EvalRule;

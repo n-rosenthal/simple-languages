@@ -55,6 +55,14 @@ const SYNTAX: &[Syntax] = &[
 ];
 
 impl Language for Arith {
+    fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
+        super::spans::spans(source)
+    }
+
+    fn outline(term: &Self::Term) -> Option<crate::common::outline::Outline> {
+        Some(term.outline())
+    }
+
     const NAME: &'static str = "arith";
     const DESCRIPTION: &'static str =
         "integers, booleans, + - * < == && ||, if/then/else (TAPL chs. 3 and 8)";
@@ -70,7 +78,6 @@ impl Language for Arith {
     type Big = ArithBigStep;
     type Compiler = ArithCompiler;
 
-    /// `arith` não tem variáveis, logo não tem definições.
     type Definitions = NoDefinitions;
 
     fn parse(source: &str) -> Result<Term, SyntaxError> {

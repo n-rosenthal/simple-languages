@@ -18,7 +18,7 @@ pub type TokenStream<'a> = crate::common::frontend::TokenStream<'a, LambdaTokenT
 pub type ParseError = crate::common::frontend::ParseError<LambdaTokenType>;
 
 /// Os tokens que começam um átomo, e portanto continuam uma aplicação.
-const APPLICATION_STARTS: &[LambdaTokenType] = &[T::Identifier, T::LParen, T::Lambda];
+pub(super) const APPLICATION_STARTS: &[LambdaTokenType] = &[T::Identifier, T::LParen, T::Lambda];
 
 pub struct LambdaParser;
 

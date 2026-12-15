@@ -7,10 +7,13 @@ use crate::common::driver::{Dispatch, Runner};
 use crate::common::language::Language;
 use crate::common::interpreter::{Interpreter, Session};
 
-use crate::arith::Arith;
-use crate::stlc::Stlc;
+use crate::arith::{
+    Arith, ArithExtensions, ArithExtensionsMixed, ArithExtensionsRtl, TypedArith, UntypedArith,
+};
+use crate::stlc::{Stlc, StlcRtl};
 use crate::lambda::{
     LambdaName      as LambdaCallByName,
+    LambdaRtl       as LambdaCallByValueRtl,
     LambdaValue     as LambdaCallByValue,
     LambdaNormal    as LambdaNormalOrder,
 };
@@ -29,23 +32,37 @@ fn session_of<L: Language + 'static>() -> Box<dyn Interpreter> {
 
 const RUNNERS: &[MakeRunner] = &[
     runner::<Arith>,
+    runner::<UntypedArith>,
+    runner::<TypedArith>,
+    runner::<ArithExtensions>,
+    runner::<ArithExtensionsRtl>,
+    runner::<ArithExtensionsMixed>,
 
-    runner::<LambdaCallByName>,
     runner::<LambdaCallByValue>,
-    runner::<LambdaNormalOrder>,    
+    runner::<LambdaCallByValueRtl>,
+    runner::<LambdaCallByName>,
+    runner::<LambdaNormalOrder>,
 
     runner::<Stlc>,
-    ];
+    runner::<StlcRtl>,
+];
 
 const SESSIONS: &[(&str, MakeSession)] = &[
     (Arith::NAME, session_of::<Arith>),
-    
-    (LambdaCallByName::NAME, session_of::<LambdaCallByName>),
+    (UntypedArith::NAME, session_of::<UntypedArith>),
+    (TypedArith::NAME, session_of::<TypedArith>),
+    (ArithExtensions::NAME, session_of::<ArithExtensions>),
+    (ArithExtensionsRtl::NAME, session_of::<ArithExtensionsRtl>),
+    (ArithExtensionsMixed::NAME, session_of::<ArithExtensionsMixed>),
+
     (LambdaCallByValue::NAME, session_of::<LambdaCallByValue>),
+    (LambdaCallByValueRtl::NAME, session_of::<LambdaCallByValueRtl>),
+    (LambdaCallByName::NAME, session_of::<LambdaCallByName>),
     (LambdaNormalOrder::NAME, session_of::<LambdaNormalOrder>),
-    
+
     (Stlc::NAME, session_of::<Stlc>),
-    ];
+    (StlcRtl::NAME, session_of::<StlcRtl>),
+];
 
 /// Os nomes das linguagens, na ordem de registro.
 pub fn names() -> Vec<&'static str> {
@@ -61,6 +78,11 @@ pub fn find(name: &str) -> Option<Box<dyn Runner>> {
     all()
         .into_iter()
         .find(|runner| runner.name().eq_ignore_ascii_case(name))
+}
+
+/// O relatório JSON de `source` na linguagem `name`.
+pub fn report(name: &str, source: &str) -> Option<String> {
+    find(name).map(|runner| runner.report(source))
 }
 
 /// Uma sessão interativa nova da linguagem `name`.
@@ -91,7 +113,23 @@ mod tests {
 
     #[test]
     fn names_follow_registration_order() {
-        assert_eq!(names(), vec!["arith", "stlc"]);
+        assert_eq!(
+            names(),
+            vec![
+                "arith",
+                "untyped-arith",
+                "typed-arith",
+                "arith-extensions",
+                "arith-extensions-rtl",
+                "arith-extensions-mixed",
+                "lambda",
+                "lambda-rtl",
+                "lambda-name",
+                "lambda-normal",
+                "stlc",
+                "stlc-rtl",
+            ]
+        );
     }
 
     #[test]

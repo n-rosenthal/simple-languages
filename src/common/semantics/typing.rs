@@ -38,6 +38,12 @@ pub trait Typing {
     /// e chamam-no a partir daqui com Γ vazio.
     fn check(term: &Self::Term) -> Result<TypingDerivation<Self>, Self::Error>;
 
+    /// Onde (caminho de filhos, como em `Outline`) está o subtermo culpado
+    /// pelo erro de tipo de `term`; `None` se a linguagem não localiza erros.
+    fn error_path(_term: &Self::Term) -> Option<Vec<usize>> {
+        None
+    }
+
     /// Só o tipo, descartando a derivação.
     fn type_of(term: &Self::Term) -> Result<Self::Type, Self::Error> {
         Self::check(term).map(|derivation| derivation.conclusion.ty)

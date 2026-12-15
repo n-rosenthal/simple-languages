@@ -15,9 +15,11 @@
 //! `if` cuja condição é uma abstração, é uma forma normal que não é valor:
 //! um termo travado.
 
-use crate::common::semantics::{Step, Transition};
+use std::marker::PhantomData;
 
-use super::terms::Term;
+use crate::common::semantics::{LeftToRight, OrderPolicy, Path, RightToLeft, Step, Transition};
+
+use super::terms::{Construct, Term};
 
 crate::rules! {
     pub enum StepRule {
@@ -43,52 +45,95 @@ crate::rules! {
     }
 }
 
-pub struct StlcSmallStep;
+crate::rules! {
+    // as regras da ordem da direita para a esquerda: o argumento é reduzido
+    // antes da função
+    pub enum StepRtlRule {
+        App1 => "E-App1" {
+            [r"t_2 \to t_2'"] => r"t_1\ t_2 \to t_1\ t_2'"
+        },
+        App2 => "E-App2" {
+            [r"t_1 \to t_1'"] => r"t_1\ v_2 \to t_1'\ v_2"
+        },
+        AppAbs => "E-AppAbs" {
+            [] => r"(\lambda x{:}T_{11}.\, t_{12})\ v_2 \to [x \mapsto v_2]\, t_{12}"
+        },
+        If => "E-If" {
+            [r"t_1 \to t_1'"]
+                => r"\mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \to \mathsf{if}\ t_1'\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3"
+        },
+        IfTrue => "E-IfTrue" {
+            [] => r"\mathsf{if}\ \mathsf{true}\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \to t_2"
+        },
+        IfFalse => "E-IfFalse" {
+            [] => r"\mathsf{if}\ \mathsf{false}\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \to t_3"
+        },
+    }
+}
 
-impl StlcSmallStep {
-    /// A regra mais externa e o termo seguinte, sem montar a `Transition`
-    /// (que clonaria o termo em cada nível da recursão de congruência:
-    /// O(n²) por passo numa cadeia `f x y z ...`).
-    fn reduce(term: &Term) -> Option<(StepRule, Term)> {
+/// Call-by-value com a ordem `O` de visita da aplicação (função e argumento).
+pub struct StlcSmallStepBy<O = LeftToRight>(PhantomData<fn() -> O>);
+
+/// Da esquerda para a direita (a ordem do livro).
+pub type StlcSmallStep = StlcSmallStepBy<LeftToRight>;
+/// Da direita para a esquerda: o argumento antes da função.
+pub type StlcSmallStepRtl = StlcSmallStepBy<RightToLeft>;
+
+impl<O: OrderPolicy<Construct>> StlcSmallStepBy<O> {
+    /// A regra mais externa, o termo seguinte e o caminho do redex, sem
+    /// montar a `Transition` (que clonaria o termo em cada nível da
+    /// recursão de congruência: O(n²) por passo numa cadeia `f x y z ...`).
+    ///
+    /// `App1` quer dizer "reduziu a função" e `App2`, "reduziu o argumento",
+    /// qualquer que seja a ordem; cada `Step` dá a esses dois o nome da sua
+    /// regra.
+    fn reduce(term: &Term) -> Option<(StepRule, Term, Path)> {
         match term {
             // valores e variáveis livres: nenhuma regra
             Term::Var(_) | Term::True | Term::False | Term::Lambda { .. } => None,
 
             Term::If { condition, then_branch, else_branch } => match **condition {
                 // E-IfTrue / E-IfFalse
-                Term::True => Some((StepRule::IfTrue, (**then_branch).clone())),
-                Term::False => Some((StepRule::IfFalse, (**else_branch).clone())),
+                Term::True => Some((StepRule::IfTrue, (**then_branch).clone(), vec![])),
+                Term::False => Some((StepRule::IfFalse, (**else_branch).clone(), vec![])),
                 // condição que é função: travado
                 Term::Lambda { .. } => None,
                 // E-If: reduz a condição
                 _ => {
-                    let (_, inner) = Self::reduce(condition)?;
+                    let (_, inner, mut path) = Self::reduce(condition)?;
+                    path.insert(0, 0);
                     let next = Term::if_then_else(
                         inner,
                         (**then_branch).clone(),
                         (**else_branch).clone(),
                     );
-                    Some((StepRule::If, next))
+                    Some((StepRule::If, next, path))
                 }
             },
 
             Term::App { func, arg } => {
-                // E-App1: reduz a função primeiro
-                if !func.is_value() {
-                    let (_, inner) = Self::reduce(func)?; // função travada: o termo todo trava
-                    return Some((StepRule::App1, Term::app(inner, (**arg).clone())));
-                }
+                // o filho visitado primeiro, até virar valor; depois o outro
+                let left_first = O::order(&Construct::App).left_first();
+                let func_pending = !func.is_value();
+                let arg_pending = !arg.is_value();
+                let reduce_func = func_pending && (left_first || !arg_pending);
+                let reduce_arg = arg_pending && (!left_first || !func_pending);
 
-                // E-App2: a função já é valor, reduz o argumento
-                if !arg.is_value() {
-                    let (_, inner) = Self::reduce(arg)?;
-                    return Some((StepRule::App2, Term::app((**func).clone(), inner)));
+                if reduce_func {
+                    let (_, inner, mut path) = Self::reduce(func)?; // função travada: o termo todo trava
+                    path.insert(0, 0);
+                    return Some((StepRule::App1, Term::app(inner, (**arg).clone()), path));
+                }
+                if reduce_arg {
+                    let (_, inner, mut path) = Self::reduce(arg)?;
+                    path.insert(0, 1);
+                    return Some((StepRule::App2, Term::app((**func).clone(), inner), path));
                 }
 
                 // E-AppAbs: (λx:T. t) v → [x ↦ v] t
                 match &**func {
                     Term::Lambda { param, body, .. } => {
-                        Some((StepRule::AppAbs, body.substitute(param, arg)))
+                        Some((StepRule::AppAbs, body.substitute(param, arg), vec![]))
                     }
                     _ => None, // `true v`: travado
                 }
@@ -97,7 +142,7 @@ impl StlcSmallStep {
     }
 }
 
-impl Step for StlcSmallStep {
+impl Step for StlcSmallStepBy<LeftToRight> {
     type State = Term;
     type Rule = StepRule;
 
@@ -106,8 +151,31 @@ impl Step for StlcSmallStep {
     }
 
     fn step(term: &Term) -> Option<Transition<StepRule, Term>> {
-        let (rule, next) = Self::reduce(term)?;
-        Some(Transition::new(rule, term.clone(), next))
+        let (rule, next, path) = Self::reduce(term)?;
+        Some(Transition::new(rule, term.clone(), next).at(path))
+    }
+}
+
+impl Step for StlcSmallStepBy<RightToLeft> {
+    type State = Term;
+    type Rule = StepRtlRule;
+
+    fn is_final(term: &Term) -> bool {
+        term.is_value()
+    }
+
+    fn step(term: &Term) -> Option<Transition<StepRtlRule, Term>> {
+        let (rule, next, path) = Self::reduce(term)?;
+        let rule = match rule {
+            // com a ordem invertida, o argumento é o primeiro filho visitado
+            StepRule::App2 => StepRtlRule::App1,
+            StepRule::App1 => StepRtlRule::App2,
+            StepRule::AppAbs => StepRtlRule::AppAbs,
+            StepRule::If => StepRtlRule::If,
+            StepRule::IfTrue => StepRtlRule::IfTrue,
+            StepRule::IfFalse => StepRtlRule::IfFalse,
+        };
+        Some(Transition::new(rule, term.clone(), next).at(path))
     }
 }
 

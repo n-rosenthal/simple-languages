@@ -369,6 +369,8 @@ fn full<L: Language>(term: &L::Term, options: &Options) -> Vec<Block> {
 pub trait Runner {
     fn name(&self) -> &'static str;
     fn run(&self, command: Command, source: &str) -> Result<String, String>;
+    /// O relatório estruturado em JSON (ver `common::report`).
+    fn report(&self, source: &str) -> String;
 }
 
 pub struct Dispatch<L>(PhantomData<fn() -> L>);
@@ -392,6 +394,10 @@ impl<L: Language> Runner for Dispatch<L> {
 
     fn run(&self, command: Command, source: &str) -> Result<String, String> {
         execute::<L>(command, source)
+    }
+
+    fn report(&self, source: &str) -> String {
+        crate::common::report::report_json::<L>(source, &Options::default())
     }
 }
 

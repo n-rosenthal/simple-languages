@@ -13,6 +13,8 @@ pub mod language;
 pub mod driver;
 pub mod interpreter;
 pub mod document;
+pub mod outline;
+pub mod report;
 
 pub use context::Context;
 pub use diagnostic::{Diagnostic, Position};

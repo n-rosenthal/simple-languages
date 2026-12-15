@@ -1,11 +1,15 @@
 //! Tipagem de `stlc` (TAPL, caps. 9 e 10): o julgamento `Γ ⊢ t : T`.
 
 use std::fmt;
+use std::marker::PhantomData;
 
 use crate::common::semantics::{Derivation, Typed, Typing, TypingDerivation};
+use crate::common::outline::Located;
 use crate::common::Context;
 
-use super::terms::Term;
+use crate::common::semantics::{LeftToRight, OrderPolicy, RightToLeft};
+
+use super::terms::{Construct, Term};
 use super::types::Type;
 
 crate::rules! {
@@ -69,9 +73,14 @@ impl fmt::Display for TypeError {
 
 impl std::error::Error for TypeError {}
 
-pub struct StlcTyping;
+/// A tipagem com a ordem `O` de exame da função e do argumento: só muda qual
+/// erro de tipo é o primeiro reportado.
+pub struct StlcTypingBy<O = LeftToRight>(PhantomData<fn() -> O>);
 
-impl StlcTyping {
+pub type StlcTyping = StlcTypingBy<LeftToRight>;
+pub type StlcTypingRtl = StlcTypingBy<RightToLeft>;
+
+impl<O: OrderPolicy<Construct>> StlcTypingBy<O> {
     /// Deriva `Γ ⊢ t : T` para um Γ qualquer. O contexto é persistente:
     /// estender Γ não altera o contexto do chamador, então não há nada
     /// para restaurar quando um `?` interrompe a checagem.
@@ -79,6 +88,14 @@ impl StlcTyping {
         ctx: &Context<Type>,
         term: &Term,
     ) -> Result<TypingDerivation<Self>, TypeError> {
+        Self::locate_in(ctx, term).map_err(|located| located.error)
+    }
+
+    /// `check_in`, mas o erro diz qual subtermo é o culpado (caminho de filhos).
+    pub fn locate_in(
+        ctx: &Context<Type>,
+        term: &Term,
+    ) -> Result<TypingDerivation<Self>, Located<TypeError>> {
         match term {
             // T-True / T-False
             Term::True => Ok(Derivation::axiom(
@@ -92,18 +109,24 @@ impl StlcTyping {
 
             // T-If
             Term::If { condition, then_branch, else_branch } => {
-                let condition = Self::check_in(ctx, condition)?;
+                let condition = Self::locate_in(ctx, condition).map_err(|e| e.under(0))?;
                 if condition.conclusion.ty != Type::Bool {
-                    return Err(TypeError::InvalidCondition { found: condition.conclusion.ty });
+                    return Err(Located::at(
+                        TypeError::InvalidCondition { found: condition.conclusion.ty },
+                        vec![0],
+                    ));
                 }
 
-                let then_branch = Self::check_in(ctx, then_branch)?;
-                let else_branch = Self::check_in(ctx, else_branch)?;
+                let then_branch = Self::locate_in(ctx, then_branch).map_err(|e| e.under(1))?;
+                let else_branch = Self::locate_in(ctx, else_branch).map_err(|e| e.under(2))?;
                 if then_branch.conclusion.ty != else_branch.conclusion.ty {
-                    return Err(TypeError::BranchTypeMismatch {
-                        then_type: then_branch.conclusion.ty,
-                        else_type: else_branch.conclusion.ty,
-                    });
+                    return Err(Located::at(
+                        TypeError::BranchTypeMismatch {
+                            then_type: then_branch.conclusion.ty,
+                            else_type: else_branch.conclusion.ty,
+                        },
+                        vec![2],
+                    ));
                 }
 
                 let ty = then_branch.conclusion.ty.clone();
@@ -119,7 +142,9 @@ impl StlcTyping {
                 let ty = ctx
                     .lookup(name)
                     .cloned()
-                    .ok_or_else(|| TypeError::UnboundVariable { name: name.clone() })?;
+                    .ok_or_else(|| {
+                        Located::at(TypeError::UnboundVariable { name: name.clone() }, vec![])
+                    })?;
 
                 Ok(Derivation::axiom(
                     Typed::new(ctx.clone(), term.clone(), ty),
@@ -130,7 +155,7 @@ impl StlcTyping {
             // T-Abs
             Term::Lambda { param, ty, body } => {
                 let inner = ctx.extend(param.clone(), ty.clone());
-                let body_derivation = Self::check_in(&inner, body)?;
+                let body_derivation = Self::locate_in(&inner, body).map_err(|e| e.under(0))?;
                 let result = Type::arrow(ty.clone(), body_derivation.conclusion.ty.clone());
 
                 Ok(Derivation::node(
@@ -142,19 +167,34 @@ impl StlcTyping {
 
             // T-App
             Term::App { func, arg } => {
-                let func_derivation = Self::check_in(ctx, func)?;
-                let arg_derivation = Self::check_in(ctx, arg)?;
+                let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
+                    let f = Self::locate_in(ctx, func).map_err(|e| e.under(0))?;
+                    let a = Self::locate_in(ctx, arg).map_err(|e| e.under(1))?;
+                    (f, a)
+                } else {
+                    let a = Self::locate_in(ctx, arg).map_err(|e| e.under(1))?;
+                    let f = Self::locate_in(ctx, func).map_err(|e| e.under(0))?;
+                    (f, a)
+                };
 
                 let (from, to) = match &func_derivation.conclusion.ty {
                     Type::Arrow(from, to) => ((**from).clone(), (**to).clone()),
-                    found => return Err(TypeError::NotAFunction { found: found.clone() }),
+                    found => {
+                        return Err(Located::at(
+                            TypeError::NotAFunction { found: found.clone() },
+                            vec![0],
+                        ))
+                    }
                 };
 
                 if from != arg_derivation.conclusion.ty {
-                    return Err(TypeError::ArgumentMismatch {
-                        expected: from,
-                        found: arg_derivation.conclusion.ty.clone(),
-                    });
+                    return Err(Located::at(
+                        TypeError::ArgumentMismatch {
+                            expected: from,
+                            found: arg_derivation.conclusion.ty.clone(),
+                        },
+                        vec![1],
+                    ));
                 }
 
                 Ok(Derivation::node(
@@ -167,7 +207,7 @@ impl StlcTyping {
     }
 }
 
-impl Typing for StlcTyping {
+impl<O: OrderPolicy<Construct>> Typing for StlcTypingBy<O> {
     type Term = Term;
     type Type = Type;
     type Rule = TypingRule;
@@ -175,6 +215,10 @@ impl Typing for StlcTyping {
 
     fn check(term: &Term) -> Result<TypingDerivation<Self>, TypeError> {
         Self::check_in(&Context::empty(), term)
+    }
+
+    fn error_path(term: &Term) -> Option<Vec<usize>> {
+        Self::locate_in(&Context::empty(), term).err().map(|located| located.path)
     }
 }
 
