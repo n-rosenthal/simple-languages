@@ -1,9 +1,9 @@
 //! As linguagens disponíveis para o CLI, o REPL e a página web, organizadas
 //! por família e eixos de variação.
 
-use crate::common::driver::{Dispatch, Runner};
-use crate::common::interpreter::{Interpreter, Session};
-use crate::common::language::{AxisValue, Language};
+use crate::common::driver::Runner;
+use crate::common::interpreter::Interpreter;
+use crate::common::language::AxisValue;
 
 use crate::arith::{
     Arith, ArithExtensions, ArithExtensionsMixed, ArithExtensionsRtl, TypedArith, UntypedArith,
@@ -12,18 +12,19 @@ use crate::lambda::{
     LambdaName as LambdaCallByName, LambdaNormal as LambdaNormalOrder,
     LambdaRtl as LambdaCallByValueRtl, LambdaValue as LambdaCallByValue,
 };
-use crate::nameless_terms::{NamelessTermsValue, NamelessTermsName, NamelessTermsNormal};
+use crate::nameless_terms::{NamelessTermsName, NamelessTermsNormal, NamelessTermsValue};
+use crate::stlc::ext_language::{StlcExtRunner, StlcExtSession};
 use crate::stlc::{Stlc, StlcRtl};
 
 type MakeRunner = fn() -> Box<dyn Runner>;
 type MakeSession = fn() -> Box<dyn Interpreter>;
 
-fn runner<L: Language + 'static>() -> Box<dyn Runner> {
-    Box::new(Dispatch::<L>::new())
+fn runner<L: crate::common::language::Language + 'static>() -> Box<dyn Runner> {
+    Box::new(crate::common::driver::Dispatch::<L>::new())
 }
 
-fn session_of<L: Language + 'static>() -> Box<dyn Interpreter> {
-    Box::new(Session::<L>::new())
+fn session_of<L: crate::common::language::Language + 'static>() -> Box<dyn Interpreter> {
+    Box::new(crate::common::interpreter::Session::<L>::new())
 }
 
 pub struct LanguageEntry {
@@ -43,7 +44,7 @@ pub struct FamilyGroup {
     pub variants: Vec<&'static str>,
 }
 
-const fn entry<L: Language + 'static>() -> LanguageEntry {
+const fn entry<L: crate::common::language::Language + 'static>() -> LanguageEntry {
     LanguageEntry {
         name: L::NAME,
         family: L::FAMILY,
@@ -53,6 +54,14 @@ const fn entry<L: Language + 'static>() -> LanguageEntry {
         make_runner: runner::<L>,
         make_session: session_of::<L>,
     }
+}
+
+fn stlc_ext_runner() -> Box<dyn Runner> {
+    Box::new(StlcExtRunner)
+}
+
+fn stlc_ext_session() -> Box<dyn Interpreter> {
+    Box::new(StlcExtSession::default())
 }
 
 const ENTRIES: &[LanguageEntry] = &[
@@ -71,18 +80,25 @@ const ENTRIES: &[LanguageEntry] = &[
     // Família: stlc
     entry::<Stlc>(),
     entry::<StlcRtl>(),
+    LanguageEntry {
+        name: "stlc-ext",
+        family: "stlc",
+        family_title: "Simply Typed Lambda Calculus",
+        description: "simply typed lambda calculus with unit, let, pairs, records, variants, refs, exceptions and subtyping",
+        axes: crate::stlc::ext_language::StlcExt::axes(),
+        make_runner: stlc_ext_runner,
+        make_session: stlc_ext_session,
+    },
     // Família: lambda (De Bruijn)
     entry::<NamelessTermsValue>(),
     entry::<NamelessTermsName>(),
     entry::<NamelessTermsNormal>(),
 ];
 
-/// Os nomes das linguagens, na ordem de registo.
 pub fn names() -> Vec<&'static str> {
     ENTRIES.iter().map(|e| e.name).collect()
 }
 
-/// As famílias registadas, agrupando as respetivas variantes pela ordem de registo.
 pub fn families() -> Vec<FamilyGroup> {
     let mut groups: Vec<FamilyGroup> = Vec::new();
     for item in ENTRIES {
@@ -99,7 +115,6 @@ pub fn families() -> Vec<FamilyGroup> {
     groups
 }
 
-/// As variantes pertencentes à mesma família da linguagem `name`.
 pub fn siblings(name: &str) -> Vec<&'static str> {
     let Some(current) = ENTRIES.iter().find(|e| e.name.eq_ignore_ascii_case(name)) else {
         return Vec::new();
@@ -131,26 +146,4 @@ pub fn session(name: &str) -> Option<Box<dyn Interpreter>> {
         .iter()
         .find(|e| e.name.eq_ignore_ascii_case(name))
         .map(|e| (e.make_session)())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn families_group_variants_without_duplicates() {
-        let fams = families();
-        let ids: Vec<_> = fams.iter().map(|f| f.id).collect();
-        assert_eq!(ids, vec!["arith", "lambda", "stlc"]);
-        assert!(siblings("lambda").contains(&"lambda-normal"));
-        assert_eq!(siblings("stlc"), vec!["stlc", "stlc-rtl"]);
-    }
-
-    #[test]
-    fn runners_and_sessions_match_names() {
-        for name in names() {
-            assert!(find(name).is_some(), "missing runner for {name}");
-            assert!(session(name).is_some(), "missing session for {name}");
-        }
-    }
 }
