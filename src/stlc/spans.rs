@@ -48,6 +48,37 @@ fn group(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
     Ok(inner.grouped(open, close))
 }
 
+/// Está dentro da anotação de tipo de uma abstração (entre `:` e `.`)?
+fn in_annotation(tokens: &[crate::common::frontend::Token<T>], i: usize) -> bool {
+    for token in tokens[..i].iter().rev() {
+        match token.kind {
+            T::Colon => return true,
+            T::Dot | T::Lambda => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Os trechos de `source` com o seu papel, para colorir o texto.
+pub fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
+    use super::lexer::StlcLexer;
+    use super::scanner::StlcScanner;
+    use crate::common::outline::TokenClass as C;
+    crate::common::outline::highlights_of::<StlcScanner, StlcLexer, T>(source, |tokens, i| {
+        match tokens[i].kind {
+            T::Lambda => C::Binder,
+            T::Dot | T::Colon | T::LParen | T::RParen => C::Punct,
+            T::Arrow => C::Operator,
+            T::True | T::False => C::Literal,
+            T::If | T::Then | T::Else => C::Keyword,
+            T::Identifier if i > 0 && tokens[i - 1].kind == T::Lambda => C::Param,
+            T::Identifier if in_annotation(tokens, i) => C::Type,
+            T::Identifier => C::Variable,
+        }
+    })
+}
+
 pub fn spans(source: &str) -> Option<SpanTree> {
     use super::lexer::StlcLexer;
     use super::scanner::StlcScanner;

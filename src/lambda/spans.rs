@@ -28,6 +28,21 @@ fn atom(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
     }
 }
 
+/// Os trechos de `source` com o seu papel, para colorir o texto.
+pub fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
+    use super::lexer::LambdaLexer;
+    use super::LambdaScanner;
+    use crate::common::outline::TokenClass as C;
+    crate::common::outline::highlights_of::<LambdaScanner, LambdaLexer, T>(source, |tokens, i| {
+        match tokens[i].kind {
+            T::Lambda => C::Binder,
+            T::Dot | T::LParen | T::RParen => C::Punct,
+            T::Identifier if i > 0 && tokens[i - 1].kind == T::Lambda => C::Param,
+            T::Identifier => C::Variable,
+        }
+    })
+}
+
 pub fn spans(source: &str) -> Option<SpanTree> {
     use super::lexer::LambdaLexer;
     use super::LambdaScanner;

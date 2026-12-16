@@ -1,10 +1,8 @@
 // Front-end do interpretador de linguagens do TAPL.
-//
-// Toda a lógica (parser, tipos, semânticas, máquina) roda em Rust, compilado
-// para WebAssembly. Este arquivo só liga a interface a `Playground.submit`.
+// Workspace em 3 colunas: Console (REPL/Buffer), Inspetor Focado e Contexto/Referência.
 
 import init, { Playground, languages, modes, report } from "./pkg/simple_languages_web.js";
-import { renderReport } from "./report-view.js";
+import { colorize, renderReport } from "./report-view.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +14,12 @@ const el = {
   form: $("form"),
   line: $("line"),
   prompt: $("prompt"),
+  tabRepl: $("tab-repl"),
+  tabBuffer: $("tab-buffer"),
+  inputHint: $("input-hint"),
+  submitBtn: $("submit-btn"),
+  inspectorTerm: $("inspector-term"),
+  inspectorBody: $("inspector-body"),
   description: $("description"),
   examples: $("examples"),
   definitionsPanel: $("definitions-panel"),
@@ -23,47 +27,41 @@ const el = {
   share: $("share"),
   clear: $("clear"),
   insertLambda: $("insert-lambda"),
-  referencePanel: $("reference-panel"),
+  sideTabs: [...document.querySelectorAll(".side-tabs button")],
+  sideContext: $("side-context"),
+  sideReference: $("side-reference"),
   reference: $("reference"),
-  tabs: [...document.querySelectorAll("#reference-panel .tabs button")],
 };
 
-// O KaTeX vem de vendor/katex (carregado antes deste módulo). Se faltar, as
-// fórmulas aparecem como o LaTeX em texto.
 const katex = window.katex;
 
 let playground = null;
 let lastTerm = "";
+let inputMode = "repl"; // "repl" | "buffer"
+let activeSideTab = "context"; // "context" | "syntax" | "rules"
+let activeEntryNode = null;
+const MAX_LOG_ENTRIES = 80;
 
-// --- análise estruturada (abas, passo a passo, AST, derivações) --------------
-//
-// O painel e o CSS são criados aqui, para não mexer no HTML. Tudo o que ele
-// mostra vem do relatório JSON do Rust (`report`); este arquivo só o apresenta.
+const TAB_FOR_MODE = { small: "small", type: "type", big: "big", machine: "machine" };
 
-document.head.append(
-  Object.assign(document.createElement("link"), { rel: "stylesheet", href: "style-report.css" }),
-);
+// --- análise estruturada -----------------------------------------------------
 
-/** Só termos soltos: comandos, programas (`;;`) e definições não têm relatório. */
 function analysisFor(line) {
   const isTerm =
     !line.startsWith(":") && !line.includes(";;") && !/^[\p{L}_][\w']*\s*=(?!=)/u.test(line);
   if (!isTerm) return null;
   try {
     const data = JSON.parse(report(playground.language(), line));
-    return data.ok ? data : null; // erros de sintaxe: a saída textual já os mostra
+    return data.ok ? data : null;
   } catch {
     return null;
   }
 }
 
-/** O modo atual escolhe a aba que abre primeiro. */
-const TAB_FOR_MODE = { small: "small", type: "type", big: "big", machine: "machine" };
-
 // --- histórico de linhas (setas ↑ ↓) ----------------------------------------
 
 const inputHistory = [];
-let cursor = 0; // posição ao navegar; `inputHistory.length` = linha em edição
+let cursor = 0;
 let draft = "";
 
 function remember(line) {
@@ -89,7 +87,6 @@ async function copyText(text) {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    // contexto sem permissão para a área de transferência (http fora de localhost)
     const area = document.createElement("textarea");
     area.value = text;
     area.style.position = "fixed";
@@ -117,31 +114,13 @@ function shareUrl() {
   return `${location.href.split("#")[0]}#${params}`;
 }
 
-// --- console -----------------------------------------------------------------
-
-function scrollToEnd() {
-  el.log.scrollTop = el.log.scrollHeight;
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
 }
 
-function addOutput(parent, kind, text) {
-  const pre = document.createElement("pre");
-  pre.className = `out ${kind}`;
-  pre.textContent = text.replace(/\n$/, "");
-
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.className = "copy";
-  copy.textContent = "copiar";
-  copy.addEventListener("click", async () => {
-    copy.textContent = (await copyText(text)) ? "copiado" : "falhou";
-    setTimeout(() => (copy.textContent = "copiar"), 1200);
-  });
-
-  pre.append(copy);
-  parent.append(pre);
-}
-
-/** Uma fórmula em `target`; sem KaTeX, ou se ele recusar, mostra o LaTeX. */
 function renderTex(target, latex, { display = true } = {}) {
   if (!katex) {
     target.textContent = latex;
@@ -164,17 +143,26 @@ function renderTex(target, latex, { display = true } = {}) {
   }
 }
 
-function node(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
+// --- renderização de blocos textuais / LaTeX ---------------------------------
+
+function addOutput(parent, kind, text) {
+  const pre = document.createElement("pre");
+  pre.className = `out ${kind}`;
+  pre.textContent = text.replace(/\n$/, "");
+
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "copy";
+  copy.textContent = "copiar";
+  copy.addEventListener("click", async () => {
+    copy.textContent = (await copyText(text)) ? "copiado" : "falhou";
+    setTimeout(() => (copy.textContent = "copiar"), 1200);
+  });
+
+  pre.append(copy);
+  parent.append(pre);
 }
 
-/**
- * Uma fórmula com três visões: renderizada (KaTeX), o texto do terminal e o
- * LaTeX para `pdflatex`. Os botões alternam as visões e copiam o LaTeX.
- */
 function mathBlock(text, web, tex) {
   const box = node("div", "block math");
   const bar = node("div", "bar");
@@ -212,95 +200,223 @@ function mathBlock(text, web, tex) {
   return box;
 }
 
-/**
- * Os blocos de uma resposta, achatados em `[tipo, texto, web, tex, ...]`
- * (quatro strings por bloco).
- */
-function renderBlocks(parent, flat) {
-  for (let i = 0; i < flat.length; i += 4) {
-    const [kind, text, web, tex] = flat.slice(i, i + 4);
+function buildRawContainer(kind, text, blocks) {
+  const container = node("div", "raw-blocks");
+  if (blocks.length > 0) {
+    for (const block of blocks) {
+      if (block.kind === "heading") container.append(node("h3", "block-heading", block.text));
+      else if (block.kind === "math") container.append(mathBlock(block.text, block.web, block.tex));
+      else addOutput(container, block.kind === "error" ? "error" : "output", block.text);
+    }
+  } else if (text) {
+    addOutput(container, kind, text);
+  }
+  return container;
+}
 
-    if (kind === "heading") parent.append(node("h3", "block-heading", text));
-    else if (kind === "math") parent.append(mathBlock(text, web, tex));
-    else addOutput(parent, kind === "error" ? "error" : "output", text);
+// --- inspetor dedicado & console compacto ------------------------------------
+
+function focusInInspector(entryData, entryNode = null) {
+  if (activeEntryNode) activeEntryNode.classList.remove("selected");
+  if (entryNode) {
+    entryNode.classList.add("selected");
+    activeEntryNode = entryNode;
+  }
+
+  if (entryData.analysis?.tokens) {
+    el.inspectorTerm.replaceChildren(colorize(entryData.analysis.source, entryData.analysis.tokens));
+  } else {
+    el.inspectorTerm.textContent = entryData.input ?? "Sessão";
+  }
+  el.inspectorBody.replaceChildren();
+
+  const rawContainer = buildRawContainer(entryData.kind, entryData.text, entryData.blocks);
+
+  if (entryData.analysis) {
+    const view = node("div", "report");
+    renderReport(view, entryData.analysis, {
+      tab: TAB_FOR_MODE[playground.mode()],
+      rawElement: rawContainer,
+      onRuleClick: (ruleName) => jumpToRule(ruleName),
+      onIncreaseFuel: (delta) => {
+        const nextFuel = playground.setFuel(playground.fuel() + delta);
+        el.fuel.value = nextFuel;
+        if (entryData.input) execute(entryData.input);
+      },
+    });
+    el.inspectorBody.append(view);
+  } else {
+    el.inspectorBody.append(rawContainer);
   }
 }
 
+function summarizeReply(kind, text, blocks, analysis = null) {
+  if (kind === "error") return text.split("\n")[0];
+  if (analysis) {
+    if (analysis.type && analysis.type.ok === false) {
+      return analysis.type.error.split("\n")[0];
+    }
+    const parts = [];
+    if (analysis.type?.ok) parts.push(`: ${analysis.type.type.text}`);
+    if (analysis.small) parts.push(`→ ${analysis.small.outcome}`);
+    else if (analysis.big?.ok) parts.push(`⇓ ${analysis.big.value.text}`);
+    if (parts.length > 0) return parts.join("  ");
+  }
+  if (text) return text.trim().split("\n")[0];
+  const meaningful = [...blocks]
+    .reverse()
+    .find((b) => b && b.kind !== "heading" && b.text && !b.text.trim().startsWith("> "));
+  return meaningful ? meaningful.text.trim().split("\n")[0] : "ok";
+}
+
 function addEntry(input, kind, text, blocks = [], analysis = null) {
-  const entry = document.createElement("div");
-  entry.className = "entry";
+  const entry = node("div", `entry ${kind}`);
+  const entryData = { input, kind, text, blocks, analysis };
 
   if (input !== null) {
-    const row = document.createElement("div");
-    row.className = "in";
-    const prompt = document.createElement("span");
-    prompt.className = "prompt";
-    prompt.textContent = "❯";
-    row.append(prompt, document.createTextNode(input));
+    const row = node("div", "in");
+    // eco colorido quando há análise (o relatório traz os tokens do Rust)
+    const echo = analysis?.tokens ? colorize(analysis.source, analysis.tokens) : document.createTextNode(input);
+    row.append(node("span", "prompt", "❯"), echo);
     entry.append(row);
   }
 
-  if (analysis) {
-    // a análise estruturada é a visão principal; a saída textual fica recolhida
-    const view = document.createElement("div");
-    view.className = "report";
-    renderReport(view, analysis, { tab: TAB_FOR_MODE[playground.mode()] });
-    entry.append(view);
+  const summary = node("div", `summary ${kind}`, summarizeReply(kind, text, blocks, analysis));
+  entry.append(summary);
 
-    const raw = document.createElement("details");
-    raw.className = "raw";
-    const label = document.createElement("summary");
-    label.textContent = "saída textual";
-    raw.append(label);
-    if (blocks.length > 0) renderBlocks(raw, blocks);
-    else if (text) addOutput(raw, kind, text);
-    entry.append(raw);
-  } else if (blocks.length > 0) renderBlocks(entry, blocks);
-  else if (text) addOutput(entry, kind, text);
+  entry.addEventListener("click", () => focusInInspector(entryData, entry));
 
   el.log.append(entry);
-  scrollToEnd();
+  while (el.log.children.length > MAX_LOG_ENTRIES) {
+    el.log.firstElementChild.remove();
+  }
+  el.log.scrollTop = el.log.scrollHeight;
+
+  focusInInspector(entryData, entry);
 }
 
 function clearLog() {
   el.log.replaceChildren();
+  activeEntryNode = null;
+  el.inspectorTerm.textContent = "Nenhuma entrada selecionada";
+  el.inspectorBody.replaceChildren(
+    node("p", "empty-state", "Histórico limpo. Execute um termo para inspecionar."),
+  );
 }
 
-// --- painel lateral ----------------------------------------------------------
+// --- painel lateral (Contexto, Sintaxe e Regras com busca cruzada) -----------
+
+function selectSideTab(tabName) {
+  activeSideTab = tabName;
+  el.sideTabs.forEach((btn) =>
+    btn.setAttribute("aria-selected", String(btn.dataset.sideTab === tabName)),
+  );
+
+  const isContext = tabName === "context";
+  el.sideContext.hidden = !isContext;
+  el.sideReference.hidden = isContext;
+
+  if (!isContext) {
+    renderReference(tabName);
+  }
+}
+
+function jumpToRule(ruleName) {
+  selectSideTab("rules");
+  const normalized = ruleName.trim();
+  const cards = [...el.reference.querySelectorAll(".rule-card")];
+  cards.forEach((c) => c.classList.remove("highlight-rule"));
+
+  const target = cards.find((card) => card.dataset.ruleName === normalized);
+  if (target) {
+    target.classList.add("highlight-rule");
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+function renderReference(tabName) {
+  const blocks = tabName === "syntax" ? playground.syntax() : playground.rules();
+  el.reference.replaceChildren();
+
+  if (blocks.length === 0) {
+    el.reference.append(node("p", "judgment", "Esta linguagem não declara esta referência."));
+    return;
+  }
+
+  if (tabName === "syntax") {
+    for (const block of blocks) {
+      if (block.kind !== "math") continue;
+      const holder = node("div", "syntax-table");
+      renderTex(holder, block.web);
+      el.reference.append(holder);
+    }
+    return;
+  }
+
+  let group = null;
+  let cards = null;
+  let expectJudgment = false;
+
+  for (const block of blocks) {
+    if (block.kind === "heading") {
+      group = node("section", "rule-group");
+      group.append(node("h3", "", block.text));
+      el.reference.append(group);
+      expectJudgment = true;
+    } else if (block.kind === "math" && group) {
+      if (expectJudgment) {
+        const line = node("p", "judgment", "Julgamento: ");
+        const formula = node("span");
+        renderTex(formula, block.web, { display: false });
+        line.append(formula);
+        group.append(line);
+        cards = node("div", "cards");
+        group.append(cards);
+        expectJudgment = false;
+      } else {
+        const card = node("div", "rule-card");
+        const match = block.text.match(/\[?([A-Za-z0-9_-]+)\]?/);
+        if (match) card.dataset.ruleName = match[1];
+        renderTex(card, block.web);
+        cards.append(card);
+      }
+    }
+  }
+}
+
+el.sideTabs.forEach((btn) =>
+  btn.addEventListener("click", () => selectSideTab(btn.dataset.sideTab)),
+);
 
 function syncControls() {
-  fill(el.mode, playground.availableModes()); // uma linguagem sem big-step não tem o modo `big`
+  fill(el.mode, playground.availableModes());
   el.mode.value = playground.mode();
   el.fuel.value = playground.fuel();
   el.prompt.textContent = `${playground.mode()} ❯`;
 }
 
 function renderExamples() {
-  const flat = playground.examples();
+  const examples = playground.examples();
   el.examples.replaceChildren();
 
-  for (let i = 0; i < flat.length; i += 2) {
-    const [title, source] = [flat[i], flat[i + 1]];
+  for (const ex of examples) {
+    const item = node("li", "example");
 
-    const item = document.createElement("li");
-    item.className = "example";
-
-    const head = document.createElement("div");
-    head.className = "title";
-    const label = document.createElement("span");
-    label.textContent = title;
-    const run = document.createElement("button");
+    const head = node("div", "title");
+    const label = node("span", "", ex.title);
+    const run = node("button", "", "▶");
     run.type = "button";
-    run.textContent = "▶";
-    run.title = "Executar";
-    run.addEventListener("click", () => execute(source));
+    run.title = "Executar agora";
+    run.addEventListener("click", () => execute(ex.source));
     head.append(label, run);
 
-    const code = document.createElement("code");
-    code.textContent = source;
-    code.title = "Copiar para a linha de comando";
+    const code = node("code", "", ex.source);
+    code.title = "Carregar no editor";
     code.addEventListener("click", () => {
-      el.line.value = source;
+      el.line.value = ex.source;
+      if (ex.source.includes("\n") || ex.source.includes(";;")) {
+        setInputMode("buffer");
+      }
       autosize();
       el.line.focus();
     });
@@ -315,24 +431,19 @@ function renderDefinitions() {
   el.definitionsPanel.hidden = !supported;
   if (!supported) return;
 
-  const flat = playground.definitions();
+  const defs = playground.definitions();
   el.definitions.replaceChildren();
 
-  if (flat.length === 0) {
-    const empty = document.createElement("li");
-    empty.className = "definition";
-    empty.textContent = "nenhuma — digite nome = termo";
-    el.definitions.append(empty);
+  if (defs.length === 0) {
+    el.definitions.append(node("li", "definition muted", "nenhuma — digite nome = termo"));
     return;
   }
 
-  for (let i = 0; i < flat.length; i += 2) {
-    const item = document.createElement("li");
-    item.className = "definition";
-    const code = document.createElement("code");
-    code.textContent = `${flat[i]} = ${flat[i + 1]}`;
-    code.title = "Inserir o nome na linha de comando";
-    code.addEventListener("click", () => insertAtCaret(flat[i]));
+  for (const def of defs) {
+    const item = node("li", "definition");
+    const code = node("code", "", `${def.name} = ${def.term}`);
+    code.title = "Inserir nome no cursor";
+    code.addEventListener("click", () => insertAtCaret(def.name));
     item.append(code);
     el.definitions.append(item);
   }
@@ -342,77 +453,31 @@ function insertAtCaret(text) {
   const { selectionStart: start, selectionEnd: end, value } = el.line;
   el.line.value = value.slice(0, start) + text + value.slice(end);
   el.line.setSelectionRange(start + text.length, start + text.length);
+  autosize();
   el.line.focus();
 }
 
-// --- referência: sintaxe e regras -------------------------------------------------
+// --- execução e modos de entrada ---------------------------------------------
 
-let referenceTab = "syntax";
-
-function renderReference() {
-  const flat = referenceTab === "syntax" ? playground.syntax() : playground.rules();
-  el.reference.replaceChildren();
-
-  if (flat.length === 0) {
-    el.reference.append(node("p", "judgment", "Esta linguagem não declara esta referência."));
-    return;
-  }
-
-  if (referenceTab === "syntax") {
-    for (let i = 0; i < flat.length; i += 4) {
-      if (flat[i] !== "math") continue;
-      const holder = node("div", "syntax-table");
-      renderTex(holder, flat[i + 2]);
-      el.reference.append(holder);
-    }
-    return;
-  }
-
-  // regras: um título por julgamento, a forma do julgamento e um cartão por regra
-  let group = null;
-  let cards = null;
-  let expectJudgment = false;
-
-  for (let i = 0; i < flat.length; i += 4) {
-    const [kind, text, web] = flat.slice(i, i + 4);
-
-    if (kind === "heading") {
-      group = node("section", "rule-group");
-      group.append(node("h3", "", text));
-      el.reference.append(group);
-      expectJudgment = true;
-    } else if (kind === "math" && group) {
-      if (expectJudgment) {
-        const line = node("p", "judgment", "Julgamento: ");
-        const formula = node("span");
-        renderTex(formula, web, { display: false });
-        line.append(formula);
-        group.append(line);
-        cards = node("div", "cards");
-        group.append(cards);
-        expectJudgment = false;
-      } else {
-        const card = node("div", "rule-card");
-        renderTex(card, web);
-        cards.append(card);
-      }
-    }
-  }
+function setInputMode(mode) {
+  inputMode = mode;
+  const isBuffer = mode === "buffer";
+  el.tabRepl.setAttribute("aria-selected", String(!isBuffer));
+  el.tabBuffer.setAttribute("aria-selected", String(isBuffer));
+  el.form.classList.toggle("is-buffer", isBuffer);
+  el.submitBtn.textContent = isBuffer ? "Executar Buffer" : "Executar";
+  el.inputHint.textContent = isBuffer
+    ? "Ctrl+Enter executa · o texto permanece no editor"
+    : "Enter executa · Shift+Enter quebra linha";
+  el.line.placeholder = isBuffer
+    ? "Escreva várias definições separadas por ;; (ex: id = λx:A. x ;; id)"
+    : "Digite um termo, definição (x = t) ou :help...";
+  autosize();
+  el.line.focus();
 }
 
-function selectTab(name) {
-  referenceTab = name;
-  el.tabs.forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
-  if (el.referencePanel.open) renderReference();
-}
-
-el.tabs.forEach((tab) => tab.addEventListener("click", () => selectTab(tab.dataset.tab)));
-// a referência é renderizada só quando o painel abre (são dezenas de fórmulas)
-el.referencePanel.addEventListener("toggle", () => {
-  if (el.referencePanel.open) renderReference();
-});
-
-// --- execução ----------------------------------------------------------------
+el.tabRepl.addEventListener("click", () => setInputMode("repl"));
+el.tabBuffer.addEventListener("click", () => setInputMode("buffer"));
 
 function execute(line) {
   line = line.trim();
@@ -427,8 +492,7 @@ function execute(line) {
     const reply = playground.submit(line);
     kind = reply.kind;
     text = reply.text;
-    blocks = reply.blocks;
-    reply.free();
+    blocks = reply.blocks ?? [];
   } catch (error) {
     kind = "error";
     text =
@@ -454,9 +518,7 @@ function openLanguage(name, params = {}, { quiet = false } = {}) {
   if (params.mode) {
     try {
       playground.setMode(params.mode);
-    } catch {
-      /* modo inválido no link: usa o padrão */
-    }
+    } catch { /* modo inválido no hash */ }
   }
   const fuel = Number(params.fuel);
   if (Number.isFinite(fuel) && fuel > 0) playground.setFuel(fuel);
@@ -464,7 +526,7 @@ function openLanguage(name, params = {}, { quiet = false } = {}) {
   syncControls();
   renderExamples();
   renderDefinitions();
-  if (el.referencePanel.open) renderReference();
+  if (activeSideTab !== "context") renderReference(activeSideTab);
 
   if (!quiet) {
     clearLog();
@@ -475,17 +537,20 @@ function openLanguage(name, params = {}, { quiet = false } = {}) {
   }
 }
 
-// --- eventos -----------------------------------------------------------------
+// --- eventos de formulário e teclado -----------------------------------------
 
 function autosize() {
   el.line.style.height = "auto";
-  el.line.style.height = `${el.line.scrollHeight}px`;
+  const minHeight = inputMode === "buffer" ? 110 : 34;
+  el.line.style.height = `${Math.max(minHeight, el.line.scrollHeight)}px`;
 }
 
 function submitLine() {
   const text = el.line.value;
-  el.line.value = "";
-  autosize();
+  if (inputMode === "repl") {
+    el.line.value = "";
+    autosize();
+  }
   execute(text);
 }
 
@@ -496,7 +561,6 @@ el.form.addEventListener("submit", (event) => {
 
 el.line.addEventListener("input", () => {
   autosize();
-  // `\` vira λ (mesmo comprimento, então o cursor não se move)
   if (el.line.value.includes("\\")) {
     const caret = el.line.selectionStart;
     el.line.value = el.line.value.replaceAll("\\", "λ");
@@ -507,20 +571,24 @@ el.line.addEventListener("input", () => {
 el.line.addEventListener("keydown", (event) => {
   const { value, selectionStart, selectionEnd } = el.line;
 
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-    // Enter executa, a menos que falte texto (um parêntese aberto, um `λx:A.`
-    // sem corpo): então insere uma quebra de linha. Ctrl/⌘+Enter sempre executa.
+  if (event.key === "Enter" && !event.isComposing) {
     const force = event.ctrlKey || event.metaKey;
-    if (!force && playground.needsMore(value)) return;
-    event.preventDefault();
-    submitLine();
-  } else if (event.key === "ArrowUp" && !value.slice(0, selectionStart).includes("\n")) {
-    // numa entrada de várias linhas, ↑ só navega no histórico na primeira linha
+    if (force) {
+      event.preventDefault();
+      submitLine();
+      return;
+    }
+    if (inputMode === "repl" && !event.shiftKey && !playground.needsMore(value)) {
+      event.preventDefault();
+      submitLine();
+      return;
+    }
+  } else if (inputMode === "repl" && event.key === "ArrowUp" && !value.slice(0, selectionStart).includes("\n")) {
     if (cursor === inputHistory.length) draft = value;
     if (cursor > 0) el.line.value = inputHistory[--cursor];
     autosize();
     event.preventDefault();
-  } else if (event.key === "ArrowDown" && !value.slice(selectionEnd).includes("\n")) {
+  } else if (inputMode === "repl" && event.key === "ArrowDown" && !value.slice(selectionEnd).includes("\n")) {
     if (cursor < inputHistory.length) {
       cursor++;
       el.line.value = cursor === inputHistory.length ? draft : inputHistory[cursor];
@@ -534,7 +602,6 @@ el.line.addEventListener("keydown", (event) => {
 });
 
 el.insertLambda.addEventListener("click", () => insertAtCaret("λ"));
-
 el.language.addEventListener("change", () => openLanguage(el.language.value));
 
 el.mode.addEventListener("change", () => {
@@ -555,30 +622,20 @@ el.share.addEventListener("click", async () => {
   const url = shareUrl();
   window.history.replaceState(null, "", url);
   const ok = await copyText(url);
-  addEntry(null, "info", ok ? "link copiado" : `link: ${url}`);
+  addEntry(null, "info", ok ? "link copiado para a área de transferência" : `link: ${url}`);
 });
 
-// --- início ------------------------------------------------------------------
+// --- inicialização -----------------------------------------------------------
 
 function fatal(error) {
-  const box = document.createElement("div");
-  box.className = "fatal";
-
-  const title = document.createElement("h2");
-  title.textContent = "Não foi possível carregar o WebAssembly";
-
-  const how = document.createElement("p");
-  how.append(
-    "Compile o módulo e sirva a pasta por HTTP (não por file://): ",
-    Object.assign(document.createElement("code"), {
-      textContent: "wasm-pack build web --target web --out-dir www/pkg --release",
+  const box = node("div", "fatal");
+  box.append(
+    node("h2", "", "Não foi possível carregar o WebAssembly"),
+    Object.assign(node("p"), {
+      innerHTML: "Compile o módulo e sirva a pasta por HTTP: <code>wasm-pack build web --target web --out-dir www/pkg --release</code>",
     }),
+    node("pre", "", String(error)),
   );
-
-  const detail = document.createElement("pre");
-  detail.textContent = String(error);
-
-  box.append(title, how, detail);
   document.body.replaceChildren(box);
 }
 

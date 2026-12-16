@@ -136,6 +136,10 @@ impl<O: Flavor> Language for StlcBy<O> {
         super::spans::spans(source)
     }
 
+    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
+        super::spans::highlights(source)
+    }
+
     fn substitute(term: &Term, name: &str, value: &Term) -> Term {
         term.substitute(name, value)
     }

@@ -34,7 +34,7 @@ use std::fmt::{Display, Write};
 
 use crate::common::diagnostic::{render, Diagnostic, Position, SourceMap};
 use crate::common::driver::Options;
-use crate::common::outline::{Outline, SpanTree};
+use crate::common::outline::{Highlight, Outline, SpanTree};
 use crate::common::language::{applicable_laws, capabilities, law_violations, Language};
 use crate::common::machine::{Compile, Config, Machine, Vm};
 use crate::common::Span;
@@ -228,6 +228,7 @@ pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
     };
     fields.push(("ok", Json::bool(true)));
     fields.push(("term", math(&term)));
+    fields.push(("tokens", tokens_json(L::highlights(source))));
     // as posições só valem se o parser com spans concorda com o termo
     let outline = L::outline(&term);
     let spans = L::spans(source)
@@ -353,16 +354,24 @@ fn small_json<L: Language>(term: &L::Term, options: &Options) -> Json {
                 None => Json::null(),
             }),
         ];
-        // o AST de `from` com o redex exato marcado
+        // o AST de `from` com o redex exato marcado e, se o parser com spans
+        // concorda com ele, a posição de cada nó no texto de `from`
         if let Some(outline) = L::outline(&t.from) {
-            fields.push(("ast", outline_json(&outline, path, None)));
-            // o trecho do redex no texto de `from` e o do contractum no de
-            // `to` (só se o parser com spans concorda com o AST)
+            let spans = L::spans(&from).filter(|tree| tree.matches(&outline));
+            fields.push(("ast", outline_json(&outline, path, spans.as_ref())));
+            // o trecho do redex no texto de `from` e o do contractum no de `to`
             if let Some(p) = path {
-                fields.push(("redex_span", span_at::<L>(&t.from, &from, p)));
+                fields.push((
+                    "redex_span",
+                    match spans.as_ref().and_then(|tree| tree.at(p)) {
+                        Some(span) => span_json(span),
+                        None => Json::null(),
+                    },
+                ));
                 fields.push(("result_span", span_at::<L>(&t.to, &to, p)));
             }
         }
+        fields.push(("to_tokens", tokens_json(L::highlights(&to))));
         Json::object(fields)
     });
 
@@ -371,9 +380,25 @@ fn small_json<L: Language>(term: &L::Term, options: &Options) -> Json {
         ("total", Json::number(trace.steps.len())),
         ("truncated", Json::bool(shown < trace.steps.len())),
         ("start", math(&trace.start)),
+        ("start_tokens", tokens_json(L::highlights(&trace.start.to_string()))),
         ("final", math(&trace.final_state)),
         ("steps", Json::array(steps)),
     ])
+}
+
+/// Os trechos classificados como `[[início, fim, "classe"], ...]`, ou `null`
+/// se a linguagem não colore.
+fn tokens_json(highlights: Option<Vec<Highlight>>) -> Json {
+    match highlights {
+        Some(list) => Json::array(list.into_iter().map(|h| {
+            Json::array([
+                Json::number(h.span.start),
+                Json::number(h.span.end),
+                Json::string(h.class.name()),
+            ])
+        })),
+        None => Json::null(),
+    }
 }
 
 /// O trecho de `term` (impresso como `printed`) no caminho `path`, ou `null`

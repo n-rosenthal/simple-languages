@@ -1,54 +1,334 @@
 /* Visão do relatório (report-view.js). Todas as classes começam com rv-. */
-.report-panel { margin: .75rem 0; }
-.report-panel > summary { cursor: pointer; font-weight: 600; }
-.rv-tabs { display: flex; flex-wrap: wrap; gap: .25rem; margin: .5rem 0; }
-.rv-tabs button { font: inherit; padding: .2rem .6rem; border: 1px solid #8886; border-radius: 4px 4px 0 0; background: transparent; color: inherit; cursor: pointer; }
-.rv-tabs button[aria-selected="true"] { font-weight: 700; border-bottom-color: transparent; background: #8882; }
-.rv-tab-body { overflow-x: auto; padding: .25rem 0; }
-.rv-error { white-space: pre-wrap; margin: 0; padding: .5rem; border-left: 3px solid #d33; background: #d332; }
-.rv-ast, .rv-ast ul { list-style: none; margin: 0; padding-left: 1.2rem; border-left: 1px solid #8886; }
-.rv-ast-node { font-family: ui-monospace, monospace; padding: 0 .3rem; border-radius: 3px; }
+.rv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.4rem;
+}
+.rv-tabs button {
+  font: inherit;
+  font-size: 0.84rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.rv-tabs button[aria-selected="true"] {
+  font-weight: 600;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.rv-tab-body { overflow-x: auto; padding: 0.2rem 0; }
+.rv-error { white-space: pre-wrap; margin: 0; padding: 0.55rem; border-left: 3px solid var(--error); background: #d332; border-radius: 4px; }
+
+/* AST e Sincronização com Texto */
+.rv-ast, .rv-ast ul { list-style: none; margin: 0.35rem 0 0; padding-left: 1.2rem; border-left: 1px solid var(--border); }
+.rv-ast-node { font-family: ui-monospace, monospace; padding: 0.05rem 0.35rem; border-radius: 3px; cursor: default; }
+.rv-ast-node:hover { outline: 1px solid var(--accent); }
 .rv-redex { background: #f5c542; color: #000; font-weight: 700; }
-.rv-stepper .rv-controls { display: flex; gap: .4rem; align-items: center; margin-bottom: .5rem; }
-.rv-stepper .rv-controls button { font: inherit; cursor: pointer; }
-.rv-applied, .rv-next, .rv-outcome { margin: .35rem 0; }
-.rv-term mark { background: #f5c54288; color: inherit; }
-/* árvore de derivação: premissas lado a lado, conclusão sob uma linha */
-.rv-deriv { display: inline-flex; flex-direction: column; align-items: center; vertical-align: bottom; margin: .25rem .5rem; }
-.rv-premises { display: flex; gap: 1.2rem; align-items: flex-end; }
-.rv-conclusion { border-top: 1px solid currentColor; padding: .15rem .4rem 0; text-align: center; white-space: nowrap; }
-.rv-rule { font-size: .8em; font-variant: small-caps; opacity: .8; }
 
-/* entrada do log com análise embutida */
-.entry .report { margin: .35rem 0 .2rem; }
-.entry details.raw { margin: .35rem 0; }
-.entry details.raw > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
-.entry details.raw[open] > summary { margin-bottom: .35rem; }
+.rv-state-text { margin: 0.5rem 0 0.2rem; font-size: 1.08rem; }
+.rv-term { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+.rv-mark { background: #f5c54288; border-bottom: 2px solid #e0a800; border-radius: 2px; }
+.rv-hover-span { background: var(--accent-soft); outline: 1px solid var(--accent); border-radius: 2px; }
 
-/* o foco do campo de entrada não deve parecer um erro */
-#line:focus, #line:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
-
-/* stepper */
+/* Stepper */
 .rv-stepper:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rv-stepper .rv-controls { display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.6rem; }
 .rv-controls input[type="range"] { flex: 1; min-width: 6rem; max-width: 22rem; }
-.rv-count { font-variant-numeric: tabular-nums; color: var(--muted); }
-.rv-state-text { margin: .4rem 0 .1rem; font-size: 1.05rem; }
-.rv-state-text code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
-.rv-mark { background: #f5c54288; color: inherit; border-bottom: 2px solid #e0a800; padding: 0 .1rem; border-radius: 2px; }
+.rv-count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; }
+.rv-applied, .rv-next, .rv-outcome { margin: 0.4rem 0; font-size: 0.9rem; }
 .rv-muted { color: var(--muted); }
-.rv-applied code { background: var(--code); padding: 0 .25rem; border-radius: 3px; }
+.rv-applied code { background: var(--code); padding: 0.1rem 0.3rem; border-radius: 3px; }
 
-/* derivações recolhíveis */
+.rv-fuel-boost {
+  margin-left: 0.5rem;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.5rem;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Links para regras no painel de referência */
+.rv-rule-link {
+  font: 0.82em ui-monospace, monospace;
+  font-variant: small-caps;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: var(--code);
+  color: var(--accent);
+  cursor: pointer;
+}
+.rv-rule-link:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Árvore de derivação */
+.rv-deriv { display: inline-flex; flex-direction: column; align-items: center; vertical-align: bottom; margin: 0.4rem 0.6rem; }
+.rv-premises { display: flex; gap: 1.2rem; align-items: flex-end; }
+.rv-conclusion { border-top: 1px solid currentColor; padding: 0.2rem 0.45rem 0; text-align: center; white-space: nowrap; }
 .rv-collapsible { cursor: pointer; }
 .rv-collapsible:hover { background: #8881; }
 .rv-collapsed > .rv-premises { display: none; }
-.rv-collapsed > .rv-conclusion::before { content: "▸ "; opacity: .6; }
+.rv-collapsed > .rv-conclusion::before { content: "▸ "; opacity: 0.6; }
 
-/* máquina */
+/* Tabela da máquina virtual */
 .rv-scroll { overflow-x: auto; }
-.rv-machine { border-collapse: collapse; font-size: .88rem; width: 100%; }
-.rv-machine th, .rv-machine td { border-bottom: 1px solid var(--border); padding: .2rem .55rem; text-align: left; white-space: nowrap; }
-.rv-machine th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); position: sticky; top: 0; background: var(--panel); }
+.rv-machine { border-collapse: collapse; font-size: 0.86rem; width: 100%; }
+.rv-machine th, .rv-machine td { border-bottom: 1px solid var(--border); padding: 0.25rem 0.55rem; text-align: left; white-space: nowrap; }
+.rv-machine th { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); position: sticky; top: 0; background: var(--panel); }
 .rv-machine td.rv-num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rv-machine tr.rv-start td { color: var(--muted); font-style: italic; }
 .rv-machine tbody tr:hover { background: #8881; }
+/* --- Iteração 2: Compactar barra de abas do inspetor --- */
+.rv-tabs {
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.45rem;
+}
+
+.rv-tabs button {
+  font-size: 0.8rem;
+  padding: 0.2rem 0.5rem;
+}
+
+/* --- Sincronização Reversa (Texto -> AST) e Contração de Subárvores --- */
+.rv-interactive-char {
+  cursor: pointer;
+  border-radius: 2px;
+  transition: background 0.1s;
+}
+.rv-interactive-char:hover {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent);
+}
+
+.rv-ast-node.rv-ast-hover {
+  background: var(--accent-soft);
+  outline: 1.5px solid var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.rv-ast-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rv-ast-toggle {
+  padding: 0 0.25rem;
+  font-size: 0.72rem;
+  line-height: 1.1;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rv-ast-toggle:hover {
+  border-color: var(--border);
+  background: var(--code);
+  color: var(--text);
+}
+
+.rv-ast-ellipsis {
+  display: none;
+  font: 0.75rem ui-monospace, monospace;
+  color: var(--muted);
+  background: var(--code);
+  padding: 0 0.35rem;
+  border-radius: 3px;
+}
+
+.rv-ast-collapsed > ul {
+  display: none;
+}
+.rv-ast-collapsed > .rv-ast-row > .rv-ast-ellipsis {
+  display: inline;
+}
+
+/* --- Design aprimorado da AST e subárvores retráteis --- */
+.rv-ast-box {
+  margin-top: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.rv-ast-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--code);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rv-ast-toolbar-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.rv-ast-toolbar button {
+  padding: 0.12rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.rv-ast,
+.rv-ast ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-left: none;
+}
+
+.rv-ast {
+  padding: 0.55rem 0.7rem;
+}
+
+.rv-ast ul {
+  padding-left: 1.25rem;
+  margin-left: 0.52rem;
+  border-left: 1px dashed var(--border);
+}
+
+.rv-ast-item {
+  position: relative;
+  padding: 0.14rem 0;
+}
+
+.rv-ast ul > .rv-ast-item::before {
+  content: "";
+  position: absolute;
+  left: -1.25rem;
+  top: 0.82rem;
+  width: 1rem;
+  border-top: 1px dashed var(--border);
+}
+
+.rv-ast-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.rv-ast-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  font-size: 0.68rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.rv-ast-toggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rv-ast-node {
+  font: 12.5px/1.35 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.rv-ast-op {
+  font-weight: 600;
+  color: var(--text);
+  background: var(--code);
+  border-color: var(--border);
+}
+
+.rv-ast-val {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rv-ast-node:hover,
+.rv-ast-node.rv-ast-hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.rv-redex {
+  background: #f5c542 !important;
+  border-color: #d4a017 !important;
+  color: #1a1500 !important;
+  font-weight: 700;
+}
+
+.rv-ast-badge {
+  display: none;
+  font: 0.72rem system-ui, sans-serif;
+  color: var(--muted);
+  background: var(--code);
+  border: 1px solid var(--border);
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.rv-ast-badge:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.rv-ast-collapsed > ul {
+  display: none;
+}
+
+.rv-ast-collapsed > .rv-ast-row > .rv-ast-badge {
+  display: inline-block;
+}
+
+/* --- Termos coloridos por significado (tokens do Rust) -------------------------- */
+:root {
+  --accent-soft: #3b6ea822; /* usado por várias regras; antes não estava definido */
+  --tk-keyword: #8250df; --tk-operator: #0a6a8a; --tk-binder: #cf222e; --tk-param: #bc4c00;
+  --tk-variable: inherit; --tk-type: #1a7f37; --tk-literal: #0550ae; --tk-punct: #8c959f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-soft: #7aa7da2e;
+    --tk-keyword: #d2a8ff; --tk-operator: #79c0ff; --tk-binder: #ff7b72; --tk-param: #ffa657;
+    --tk-type: #7ee787; --tk-literal: #a5d6ff; --tk-punct: #8b949e;
+  }
+}
+.tk-keyword { color: var(--tk-keyword); font-weight: 600; }
+.tk-operator { color: var(--tk-operator); }
+.tk-binder { color: var(--tk-binder); font-weight: 600; }
+.tk-param { color: var(--tk-param); }
+.tk-variable { color: var(--tk-variable); }
+.tk-type { color: var(--tk-type); }
+.tk-literal { color: var(--tk-literal); }
+.tk-punct { color: var(--tk-punct); }
+.tk { border-radius: 3px; transition: background-color 0.12s; }
+.tk[title] { cursor: pointer; }
+.tk.rv-hover-span { background: var(--accent-soft); outline: 1px solid var(--accent); }
+.entry .in .tk-punct { opacity: 0.8; }

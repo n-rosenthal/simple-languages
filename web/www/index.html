@@ -6,6 +6,7 @@
   <title>simple-languages interpreters playground</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style-report.css">
   <script defer src="vendor/katex/katex.min.js"></script>
 </head>
 <body>
@@ -27,47 +28,72 @@
     <button id="clear" type="button" title="Ctrl+L">Limpar</button>
   </header>
 
-  <main>
-    <section id="console" aria-label="Console">
+  <main class="workspace">
+    <!-- Coluna 1: Histórico compacto + Entrada (REPL / Buffer) -->
+    <section id="console" aria-label="Console e Entrada">
       <div id="log" role="log" aria-live="polite"></div>
+
+      <div class="input-header">
+        <div class="input-modes" role="tablist" aria-label="Modo de edição">
+          <button type="button" role="tab" id="tab-repl" aria-selected="true" title="Executa com Enter">Linha Rápida</button>
+          <button type="button" role="tab" id="tab-buffer" aria-selected="false" title="Mantém o programa no editor após executar">Buffer / Programa</button>
+        </div>
+        <span class="input-hint" id="input-hint">Enter executa · Shift+Enter quebra linha</span>
+      </div>
 
       <form id="form" autocomplete="off">
         <span class="prompt" id="prompt" aria-hidden="true">❯</span>
         <textarea id="line" rows="1" spellcheck="false" autocapitalize="off"
                   autocorrect="off" aria-label="Termo, programa ou comando"
-                  placeholder="Enter executa · Shift+Enter nova linha · ;; separa instruções" autofocus></textarea>
-        <button id="insert-lambda" type="button" title="Inserir λ (ou digite \)">λ</button>
-        <button type="submit">Executar</button>
+                  placeholder="Digite um termo, definição (x = t) ou :help..." autofocus></textarea>
+        <div class="form-actions">
+          <button id="insert-lambda" type="button" title="Inserir λ (ou digite \)">λ</button>
+          <button type="submit" id="submit-btn" class="primary">Executar</button>
+        </div>
       </form>
     </section>
 
-    <aside aria-label="Exemplos e definições">
-      <p id="description"></p>
+    <!-- Coluna 2: Inspetor dedicado da entrada selecionada -->
+    <section id="inspector" aria-label="Inspetor de Análise">
+      <div class="inspector-header">
+        <span class="inspector-title">Inspetor</span>
+        <code id="inspector-term" class="inspector-term">Nenhuma entrada selecionada</code>
+      </div>
+      <div id="inspector-body" class="inspector-body">
+        <p class="empty-state">Execute um termo ou selecione uma entrada no histórico à esquerda para inspecionar passos, derivações e estado da máquina.</p>
+      </div>
+    </section>
 
-      <h2>Exemplos</h2>
-      <ul id="examples"></ul>
-
-      <div id="definitions-panel" hidden>
-        <h2>Definições</h2>
-        <ul id="definitions"></ul>
+    <!-- Coluna 3: Contexto (Exemplos/Definições) e Referência Formal (Sintaxe/Regras) -->
+    <aside aria-label="Contexto e Referência">
+      <div class="side-tabs" role="tablist">
+        <button type="button" role="tab" data-side-tab="context" aria-selected="true">Contexto</button>
+        <button type="button" role="tab" data-side-tab="syntax" aria-selected="false">Sintaxe</button>
+        <button type="button" role="tab" data-side-tab="rules" aria-selected="false">Regras</button>
       </div>
 
-      <p class="hint">
-        <kbd>↑</kbd> <kbd>↓</kbd> histórico · <kbd>Shift</kbd>+<kbd>Enter</kbd> nova linha ·
-        <kbd>;;</kbd> separa instruções · <kbd>:help</kbd> comandos ·
-        <kbd>:small</kbd> <kbd>:type</kbd> <kbd>:big</kbd> <kbd>:machine</kbd> trocam o modo
-      </p>
+      <div id="side-context" class="side-pane">
+        <p id="description"></p>
+
+        <h2>Exemplos</h2>
+        <ul id="examples"></ul>
+
+        <div id="definitions-panel" hidden>
+          <h2>Definições</h2>
+          <ul id="definitions"></ul>
+        </div>
+
+        <p class="hint">
+          <kbd>↑</kbd> <kbd>↓</kbd> histórico · <kbd>;;</kbd> separa instruções ·
+          <kbd>:help</kbd> comandos · <kbd>:small</kbd> <kbd>:type</kbd> <kbd>:big</kbd> <kbd>:machine</kbd>
+        </p>
+      </div>
+
+      <div id="side-reference" class="side-pane" hidden>
+        <div id="reference" class="reference"></div>
+      </div>
     </aside>
   </main>
-
-  <details id="reference-panel">
-    <summary>Referência da linguagem: sintaxe e regras de inferência</summary>
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="syntax" aria-selected="true">Sintaxe</button>
-      <button type="button" role="tab" data-tab="rules" aria-selected="false">Regras</button>
-    </div>
-    <div id="reference" class="reference"></div>
-  </details>
 
   <noscript>Esta página precisa de JavaScript e WebAssembly.</noscript>
   <script type="module" src="main.js"></script>

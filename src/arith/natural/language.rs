@@ -94,6 +94,10 @@ impl<V: Variant> Language for Family<V> {
         Some(term.outline())
     }
 
+    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
+        super::spans::highlights(source, V::EXTENDED)
+    }
+
     const NAME: &'static str = V::NAME;
     const DESCRIPTION: &'static str = V::DESCRIPTION;
 

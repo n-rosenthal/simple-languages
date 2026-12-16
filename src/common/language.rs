@@ -130,6 +130,12 @@ pub trait Language {
     fn spans(_source: &str) -> Option<crate::common::outline::SpanTree> {
         None
     }
+
+    /// Os trechos de `source` com o seu papel (palavra-chave, operador,
+    /// variável...), para a página colorir o texto. O padrão não colore.
+    fn highlights(_source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
+        None
+    }
 }
 
 /// O que uma linguagem define: quais semânticas existem (as demais são

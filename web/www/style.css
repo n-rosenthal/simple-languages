@@ -243,3 +243,140 @@ kbd { font: 11px ui-monospace, monospace; padding: 0 0.3rem; background: var(--c
 }
 .reference .rule-card .katex-display { margin: 0.4em 0; }
 .reference .syntax-table { overflow-x: auto; padding: 0.2rem 0.5rem; background: var(--code); border-radius: 6px; }
+
+/* --- Iteração 2: Layout fluido em 3 colunas e destaque do modo Buffer --- */
+body {
+  height: 100vh;
+  overflow: hidden;
+}
+
+main.workspace {
+  grid-template-columns: minmax(15rem, 0.85fr) minmax(24rem, 1.5fr) minmax(17rem, 0.9fr);
+  overflow: hidden;
+}
+
+#console, #inspector, aside {
+  overflow: hidden;
+}
+
+.input-header {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem;
+}
+
+.input-modes button {
+  padding: 0.2rem 0.55rem;
+  background: transparent;
+}
+
+.input-modes button[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+#form {
+  background: var(--panel);
+}
+
+#form:not(.is-buffer) {
+  align-items: center;
+}
+
+#form .prompt {
+  padding-bottom: 0;
+  white-space: nowrap;
+}
+
+#form.is-buffer .prompt {
+  display: none;
+}
+
+.form-actions {
+  flex-shrink: 0;
+}
+
+@media (max-width: 920px) {
+  body {
+    height: auto;
+    overflow: auto;
+  }
+  main.workspace {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+  #console {
+    max-height: 55vh;
+  }
+  #inspector, aside {
+    max-height: 65vh;
+  }
+}
+
+/* --- Ajuste fino: Linha Rápida compacta --- */
+#form:not(.is-buffer) #line {
+  height: 2.1rem;
+  min-height: 2.1rem;
+  resize: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* --- Iteração 3: Modo Buffer em largura total e espaçamento do Inspetor --- */
+#form.is-buffer {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+#form.is-buffer #line {
+  width: 100%;
+  min-height: 6.5rem;
+}
+
+#form.is-buffer .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.inspector-header {
+  gap: 0.75rem;
+}
+
+.inspector-term {
+  background: var(--code);
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+/* --- Polimento final: scroll em fórmulas longas e blocos não definidos --- */
+.block.math .rendered {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+
+.block.math .rendered .katex-display {
+  margin: 0.4em 0;
+  text-align: left;
+}
+
+/* --- Fix de scroll: trava a linha do grid na altura disponível --- */
+main.workspace {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.inspector-body,
+.side-pane,
+#log {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 920px) {
+  main.workspace {
+    grid-template-rows: auto;
+  }
+}

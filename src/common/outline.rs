@@ -105,6 +105,76 @@ where
 }
 
 // =============================================================================
+// Realce (tokens com classe)
+// =============================================================================
+
+/// O papel de um trecho do texto, para a página colorir por significado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenClass {
+    /// `if`, `then`, `else`, `succ`, `not`...
+    Keyword,
+    /// `+`, `<`, `&&`, `->`...
+    Operator,
+    /// `λ` (e `\`): quem liga um nome.
+    Binder,
+    /// O nome que um binder liga (`x` em `λx. ...`).
+    Param,
+    /// Uma ocorrência de variável.
+    Variable,
+    /// Um tipo (`Bool`, `A -> B`).
+    Type,
+    /// Números e `true`/`false`.
+    Literal,
+    /// Parênteses, `.`, `:`.
+    Punct,
+}
+
+impl TokenClass {
+    /// O nome usado no JSON e nas classes de CSS (`tk-<nome>`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Keyword => "keyword",
+            Self::Operator => "operator",
+            Self::Binder => "binder",
+            Self::Param => "param",
+            Self::Variable => "variable",
+            Self::Type => "type",
+            Self::Literal => "literal",
+            Self::Punct => "punct",
+        }
+    }
+}
+
+/// Um trecho do texto e o seu papel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Highlight {
+    pub span: Span,
+    pub class: TokenClass,
+}
+
+/// Texto → trechos classificados: scanner e lexer da linguagem, mais
+/// `classify`, que dá a classe do token de índice `i` (vendo os vizinhos).
+/// Funciona mesmo quando o texto não passa no parser, desde que passe no lexer.
+pub fn highlights_of<Sc, Lx, K>(
+    source: &str,
+    classify: impl Fn(&[Token<K>], usize) -> TokenClass,
+) -> Option<Vec<Highlight>>
+where
+    Sc: Scanner,
+    Lx: Lexer<Token = Token<K>>,
+{
+    let lines = Sc::scan(source).ok()?;
+    let tokens = Lx::analyze(&lines).ok()?;
+    Some(
+        tokens
+            .iter()
+            .enumerate()
+            .map(|(i, token)| Highlight { span: token.span, class: classify(&tokens, i) })
+            .collect(),
+    )
+}
+
+// =============================================================================
 // Located
 // =============================================================================
 

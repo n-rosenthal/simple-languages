@@ -154,6 +154,10 @@ impl<S: Strategy> Language for Lambda<S> {
         Some(term.outline())
     }
 
+    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
+        super::spans::highlights(source)
+    }
+
     const NAME: &'static str = S::NAME;
     const DESCRIPTION: &'static str = S::DESCRIPTION;
     const SUPPORTS_DEFINITIONS: bool = true;

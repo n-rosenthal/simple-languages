@@ -63,6 +63,10 @@ impl Language for Arith {
         Some(term.outline())
     }
 
+    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
+        super::spans::highlights(source)
+    }
+
     const NAME: &'static str = "arith";
     const DESCRIPTION: &'static str =
         "integers, booleans, + - * < == && ||, if/then/else (TAPL chs. 3 and 8)";
