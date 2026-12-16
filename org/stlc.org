@@ -4,8 +4,13 @@
 * Núcleo e Extensões
 Além das funções tipadas ($\to$) e condicionais (`Bool`), o módulo explora
 extensões clássicas do TAPL:
-- `unit` e pares/registros;
+- `unit` e pares/registros (`fst`, `snd`, projeção `.campo`);
 - expressões `let` com escopo léxico de ligador e sombreamento;
 - variantes (`<l=t as T>` / `case`);
-- referências mutáveis (`ref`, `!`, `:=`);
+- referências mutáveis (`ExtStore`, `ref`, `!`, `:=`);
 - exceções (`try ... catch`, `raise`) e subtipagem (`<:`).
+
+* Caminhos de Erro (`TypeErrorPath`)
+Cada falha de verificação de tipos carrega o caminho estrutural até o nó
+onde o erro ocorreu (`let.bound`, `fst`, `snd`, `proj.<campo>`,
+`variant.<rótulo>`, `deref`, `assign.lhs`, `try.body`).

@@ -685,3 +685,17 @@ pub fn eval_ext_with_fuel(term: &ExtTerm, store: &mut ExtStore, mut fuel: usize)
         ExtEvalResult::OutOfFuel
     }
 }
+
+/// Constrói um `ExtTerm::Let` a partir de um ligador, expressão vinculada e corpo,
+/// preservando o escopo léxico do ligador.
+pub fn ext_let_from_binder(
+    binder: impl Into<String>,
+    bound: ExtTerm,
+    body: ExtTerm,
+) -> ExtTerm {
+    ExtTerm::Let {
+        binder: binder.into(),
+        bound: Box::new(bound),
+        body: Box::new(body),
+    }
+}

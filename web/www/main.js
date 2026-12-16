@@ -296,6 +296,7 @@ function addEntry(input, kind, text, blocks = [], analysis = null) {
 
   focusInInspector(entryData, entry);
   if (entryData.analysis) reportExtras?.updateChallenges?.(entryData.analysis);
+  if (entryData.analysis) reportExtras?.updateChallenges?.(entryData.analysis);
 }
 
 function clearLog() {
@@ -656,6 +657,35 @@ async function main() {
   const challengesPanel = document.getElementById("rv-challenges-panel");
   if (extrasBar) {
     extrasBar.append(createThemeButton());
+  }
+  const reportExtras = bindReportExtras({
+    getCurrentLanguage: () => playground?.language?.(),
+    getCurrentSource: () => (el.line?.value?.trim() || lastTerm || ""),
+    setLanguageAndSource(lang, sample) {
+      if (!lang) return;
+      if (playground?.language?.() !== lang) {
+        openLanguage(lang);
+      }
+      if (typeof sample === "string" && el.line) {
+        el.line.value = sample;
+        execute(sample);
+      }
+    },
+    challengesContainer: challengesPanel,
+  });
+
+  
+  const extrasBar = document.getElementById("rv-extras-bar");
+  const challengesPanel = document.getElementById("rv-challenges-panel");
+  if (extrasBar) {
+    const drawerBtn = document.createElement("button");
+    drawerBtn.type = "button";
+    drawerBtn.className = "rv-drawer-toggle";
+    drawerBtn.textContent = "Menu";
+    drawerBtn.addEventListener("click", () => {
+      document.body.classList.toggle("rv-drawer-open");
+    });
+    extrasBar.append(drawerBtn, createThemeButton());
   }
   const reportExtras = bindReportExtras({
     getCurrentLanguage: () => playground?.language?.(),

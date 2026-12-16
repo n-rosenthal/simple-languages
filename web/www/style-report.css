@@ -472,3 +472,32 @@ code, pre, .rv-term, .rv-block, .rv-instr-pill {
     transform: translateX(0);
   }
 }
+/* Estilos do painel de desafios verificáveis */
+.rv-challenges-panel {
+  margin-top: 0.75rem;
+  padding: 0.6rem;
+  border: 1px solid var(--rv-border);
+  border-radius: 6px;
+  background: var(--rv-surface);
+}
+
+.rv-challenges {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.rv-challenge-card {
+  border: 1px solid var(--rv-border);
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  background: var(--rv-bg);
+}
+
+.rv-challenge-ok {
+  border-color: #2da44e;
+}
+
+.rv-challenge-head {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
