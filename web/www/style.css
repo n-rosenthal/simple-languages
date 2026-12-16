@@ -380,26 +380,136 @@ main.workspace {
     grid-template-rows: auto;
   }
 }
-/* Ajuste de altura para manter input e barra inferior visíveis sem zoom */
+/* Ajuste de scroll e altura para manter painéis e input navegáveis sem zoom */
 html, body {
   min-height: 100vh;
-  max-width: 100%;
-  overflow-x: hidden;
-}
-
-#log {
-  max-height: calc(100vh - 230px);
+  overflow-x: clip;
   overflow-y: auto;
 }
 
-#form,
-.input-area,
-.composer {
-  flex-shrink: 0;
+#log,
+.rv-tab-body,
+.rv-side-body,
+.examples,
+.rv-challenges-panel {
+  overflow-y: auto;
 }
 
-#rv-extras-bar,
-#rv-challenges-panel {
-  max-width: 100%;
-  box-sizing: border-box;
+/* Desbloqueio completo de scroll na página e nos painéis */
+html, body {
+  height: auto !important;
+  min-height: 100vh !important;
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+}
+
+body > *,
+main,
+section,
+aside,
+.rv-app,
+.rv-layout,
+.rv-grid,
+.rv-col,
+.rv-panel,
+.rv-side,
+.rv-inspector,
+.rv-console {
+  min-height: 0 !important;
+  min-width: 0 !important;
+  max-height: none !important;
+}
+
+#log,
+.rv-tab-body,
+.rv-side-body,
+.examples,
+.rv-challenges-panel,
+textarea {
+  max-height: none !important;
+  overflow: auto !important;
+}
+/* Garante rolagem livre em toda a página e em todos os painéis/containers */
+html, body {
+  height: auto !important;
+  min-height: 100vh !important;
+  max-height: none !important;
+  overflow: visible !important;
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+}
+
+*, *::before, *::after {
+  max-height: none !important;
+}
+
+div, section, aside, main, article, header, footer, nav, ul, ol, pre, textarea {
+  overflow: visible !important;
+}
+
+#log,
+.examples,
+.examples-list,
+.rv-challenges-panel,
+.rv-tab-body,
+.rv-side-body {
+  overflow: auto !important;
+}
+/* Corrige sobreposição horizontal nos cartões de exemplos e colunas */
+.examples,
+.examples > *,
+.example,
+.example-card,
+.example-item,
+.rv-side,
+.rv-side > *,
+.rv-side-body {
+  position: static !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.examples pre,
+.examples code,
+.example pre,
+.example code,
+.example-code,
+.rv-side pre,
+.rv-side code {
+  display: block !important;
+  position: static !important;
+  max-width: 100% !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  overflow-x: auto !important;
+  margin: 0.25rem 0 0 0 !important;
+}
+/* Contém a largura das árvores de derivação (TYPE/SMALL-STEP/BIG-STEP) na coluna central */
+main > *,
+.app > *,
+.layout > *,
+.grid > *,
+.inspector,
+.panel,
+.card,
+.proof,
+.derivation,
+.tree,
+.step-list,
+.katex-display {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.inspector,
+.panel,
+.proof,
+.derivation,
+.tree,
+.katex-display {
+  overflow-x: auto !important;
+  overflow-y: visible !important;
 }

@@ -1,63 +1,49 @@
-//! Extensões tipadas e caminhos de erro estruturados para o STLC.
-//!
-//! Cobre: `unit`, `let` (usando escopo de ligador via `Syntax::binder`),
-//! pares (`{t1, t2}` / `fst` / `snd`), registros (`{l1=t1, ...}` / `.l`),
-//! variantes (`<l=t as T>` / `case`), referências (`ref t` / `!t` / `t1 := t2`),
-//! exceções (`try t1 catch t2` / `raise t`) e subtipagem (`<:`).
+use std::collections::{BTreeMap, BTreeSet};
 
-use std::collections::BTreeMap;
+use crate::common::language::Example;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtType {
     Unit,
     Bool,
-    Nat,
     Top,
     Bot,
-    Arrow(Box<ExtType>, Box<ExtType>),
+    Arr(Box<ExtType>, Box<ExtType>),
     Prod(Box<ExtType>, Box<ExtType>),
     Record(BTreeMap<String, ExtType>),
     Variant(BTreeMap<String, ExtType>),
     Ref(Box<ExtType>),
-    Exn,
 }
 
 impl ExtType {
-    /// Relação de subtipagem `self <: other` (TAPL Cap. 15).
     pub fn is_subtype_of(&self, other: &Self) -> bool {
         if self == other {
             return true;
         }
         match (self, other) {
-            (Self::Bot, _) => true,
-            (_, Self::Top) => true,
-            (Self::Arrow(s1, t1), Self::Arrow(s2, t2)) => {
-                // contravariância no domínio e covariância no codomínio
-                s2.is_subtype_of(s1) && t1.is_subtype_of(t2)
+            (ExtType::Bot, _) => true,
+            (_, ExtType::Top) => true,
+            (ExtType::Arr(s1, s2), ExtType::Arr(t1, t2)) => {
+                t1.is_subtype_of(s1) && s2.is_subtype_of(t2)
             }
-            (Self::Prod(a1, b1), Self::Prod(a2, b2)) => {
-                a1.is_subtype_of(a2) && b1.is_subtype_of(b2)
+            (ExtType::Prod(s1, s2), ExtType::Prod(t1, t2)) => {
+                s1.is_subtype_of(t1) && s2.is_subtype_of(t2)
             }
-            (Self::Record(sub_fields), Self::Record(sup_fields)) => {
-                // largura: todo campo exigido por `other` deve existir em `self`
-                // profundidade: o tipo de cada campo deve ser subtipo do campo correspondente
-                sup_fields.iter().all(|(k, sup_ty)| {
-                    sub_fields
+            (ExtType::Record(s_fields), ExtType::Record(t_fields)) => {
+                t_fields.iter().all(|(k, t_ty)| {
+                    s_fields
                         .get(k)
-                        .is_some_and(|sub_ty| sub_ty.is_subtype_of(sup_ty))
+                        .map(|s_ty| s_ty.is_subtype_of(t_ty))
+                        .unwrap_or(false)
                 })
             }
-            (Self::Variant(sub_alts), Self::Variant(sup_alts)) => {
-                // covariância nas alternativas: todo ramo de `self` deve ser aceito por `other`
-                sub_alts.iter().all(|(k, sub_ty)| {
-                    sup_alts
+            (ExtType::Variant(s_alts), ExtType::Variant(t_alts)) => {
+                s_alts.iter().all(|(k, s_ty)| {
+                    t_alts
                         .get(k)
-                        .is_some_and(|sup_ty| sub_ty.is_subtype_of(sup_ty))
+                        .map(|t_ty| s_ty.is_subtype_of(t_ty))
+                        .unwrap_or(false)
                 })
-            }
-            (Self::Ref(a), Self::Ref(b)) => {
-                // referência mutável exige invariância para preservar type safety
-                a == b
             }
             _ => false,
         }
@@ -67,6 +53,7 @@ impl ExtType {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtTerm {
     Unit,
+    Loc(usize),
     Var(String),
     Let {
         binder: String,
@@ -85,19 +72,18 @@ pub enum ExtTerm {
     },
     Case {
         scrutinee: Box<ExtTerm>,
-        branches: Vec<(String, String, ExtTerm)>, // (label, binder, arm)
+        branches: Vec<(String, String, ExtTerm)>,
     },
     Ref(Box<ExtTerm>),
     Deref(Box<ExtTerm>),
     Assign(Box<ExtTerm>, Box<ExtTerm>),
+    Raise(Box<ExtTerm>),
     TryCatch {
         body: Box<ExtTerm>,
         handler: Box<ExtTerm>,
     },
-    Raise(Box<ExtTerm>),
 }
 
-/// Caminho até o nó onde ocorreu o erro de tipagem (ex.: `["let", "body", "pair.1"]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeErrorPath {
     pub path: Vec<String>,
@@ -113,16 +99,20 @@ impl TypeErrorPath {
     }
 
     pub fn formatted(&self) -> String {
-        let loc = if self.path.is_empty() {
-            "<raiz>".to_string()
+        if self.path.is_empty() {
+            self.message.clone()
         } else {
-            self.path.join(".")
-        };
-        format!("[{loc}] {}", self.message)
+            format!("[{}] {}", self.path.join("."), self.message)
+        }
     }
 }
 
-/// Verificação de tipos com subtipagem e caminhos de erro detalhados por construto.
+fn push_step(path: &mut Vec<String>, step: impl Into<String>) -> Vec<String> {
+    let mut next = path.clone();
+    next.push(step.into());
+    next
+}
+
 pub fn type_check_ext(
     term: &ExtTerm,
     ctx: &BTreeMap<String, ExtType>,
@@ -130,236 +120,213 @@ pub fn type_check_ext(
 ) -> Result<ExtType, TypeErrorPath> {
     match term {
         ExtTerm::Unit => Ok(ExtType::Unit),
-
+        ExtTerm::Loc(_) => Ok(ExtType::Ref(Box::new(ExtType::Top))),
         ExtTerm::Var(name) => ctx.get(name).cloned().ok_or_else(|| {
-            path.push(format!("var({name})"));
-            TypeErrorPath::new(path, format!("variável livre não ligada `{name}`"))
+            TypeErrorPath::new(
+                push_step(&mut path, format!("var({name})")),
+                format!("variável livre ou não tipada `{name}`"),
+            )
         }),
-
         ExtTerm::Let { binder, bound, body } => {
-            let mut b_path = path.clone();
-            b_path.push("let.bound".into());
-            let bound_ty = type_check_ext(bound, ctx, b_path)?;
-
+            let bound_ty = type_check_ext(bound, ctx, push_step(&mut path, "let.bound"))?;
             let mut next_ctx = ctx.clone();
-            // escopo léxico do binder: sombreia ligação externa de mesmo nome
             next_ctx.insert(binder.clone(), bound_ty);
-
-            let mut body_path = path;
-            body_path.push(format!("let.body({binder})"));
-            type_check_ext(body, &next_ctx, body_path)
+            type_check_ext(
+                body,
+                &next_ctx,
+                push_step(&mut path, format!("let.body({binder})")),
+            )
         }
-
-        ExtTerm::Pair(t1, t2) => {
-            let mut p1 = path.clone();
-            p1.push("pair.fst".into());
-            let ty1 = type_check_ext(t1, ctx, p1)?;
-
-            let mut p2 = path;
-            p2.push("pair.snd".into());
-            let ty2 = type_check_ext(t2, ctx, p2)?;
-            Ok(ExtType::Prod(Box::new(ty1), Box::new(ty2)))
+        ExtTerm::Pair(a, b) => {
+            let ta = type_check_ext(a, ctx, push_step(&mut path, "pair.fst"))?;
+            let tb = type_check_ext(b, ctx, push_step(&mut path, "pair.snd"))?;
+            Ok(ExtType::Prod(Box::new(ta), Box::new(tb)))
         }
-
         ExtTerm::Fst(inner) => {
-            let mut p = path.clone();
-            p.push("fst".into());
-            match type_check_ext(inner, ctx, p)? {
+            let p = push_step(&mut path, "fst");
+            let ty = type_check_ext(inner, ctx, p.clone())?;
+            match ty {
                 ExtType::Prod(a, _) => Ok(*a),
+                ExtType::Bot => Ok(ExtType::Bot),
                 other => Err(TypeErrorPath::new(
-                    path,
+                    p,
                     format!("`fst` espera par produto, encontrado `{other:?}`"),
                 )),
             }
         }
-
         ExtTerm::Snd(inner) => {
-            let mut p = path.clone();
-            p.push("snd".into());
-            match type_check_ext(inner, ctx, p)? {
+            let p = push_step(&mut path, "snd");
+            let ty = type_check_ext(inner, ctx, p.clone())?;
+            match ty {
                 ExtType::Prod(_, b) => Ok(*b),
+                ExtType::Bot => Ok(ExtType::Bot),
                 other => Err(TypeErrorPath::new(
-                    path,
+                    p,
                     format!("`snd` espera par produto, encontrado `{other:?}`"),
                 )),
             }
         }
-
         ExtTerm::Record(fields) => {
+            let mut seen = BTreeSet::new();
             let mut map = BTreeMap::new();
-            for (label, sub) in fields {
-                let mut fp = path.clone();
-                fp.push(format!("record.{label}"));
-                let fty = type_check_ext(sub, ctx, fp)?;
-                if map.insert(label.clone(), fty).is_some() {
+            for (label, expr) in fields {
+                if !seen.insert(label.clone()) {
                     return Err(TypeErrorPath::new(
-                        path,
-                        format!("campo duplicado em registro: `{label}`"),
+                        push_step(&mut path, format!("record.{label}")),
+                        format!("campo duplicado `{label}` em registro"),
                     ));
                 }
+                let f_ty = type_check_ext(expr, ctx, push_step(&mut path, format!("record.{label}")))?;
+                map.insert(label.clone(), f_ty);
             }
             Ok(ExtType::Record(map))
         }
-
         ExtTerm::Proj(inner, label) => {
-            let mut p = path.clone();
-            p.push(format!("proj.{label}"));
-            let err_path = p.clone();
-            match type_check_ext(inner, ctx, p)? {
-                ExtType::Record(fields) => fields.get(label).cloned().ok_or_else(|| {
+            let p = push_step(&mut path, format!("proj.{label}"));
+            let ty = type_check_ext(inner, ctx, p.clone())?;
+            match ty {
+                ExtType::Record(map) => map.get(label).cloned().ok_or_else(|| {
                     TypeErrorPath::new(
-                        err_path,
-                        format!("campo `{label}` ausente no registro"),
+                        p,
+                        format!("campo `{label}` ausente no tipo de registro"),
                     )
                 }),
+                ExtType::Bot => Ok(ExtType::Bot),
                 other => Err(TypeErrorPath::new(
-                    path,
+                    p,
                     format!("projeção `.{label}` exige registro, encontrado `{other:?}`"),
                 )),
             }
         }
-
-        ExtTerm::Variant { label, payload, as_type } => {
-            let mut vp = path.clone();
-            vp.push(format!("variant.{label}"));
-            let err_path = vp.clone();
-            let pay_ty = type_check_ext(payload, ctx, vp)?;
-
+        ExtTerm::Variant {
+            label,
+            payload,
+            as_type,
+        } => {
+            let p = push_step(&mut path, format!("variant.{label}"));
+            let payload_ty = type_check_ext(payload, ctx, p.clone())?;
             match as_type {
                 ExtType::Variant(alts) => match alts.get(label) {
-                    Some(expected_ty) if pay_ty.is_subtype_of(expected_ty) => Ok(as_type.clone()),
-                    Some(expected_ty) => Err(TypeErrorPath::new(
-                        err_path,
+                    Some(expected) if payload_ty.is_subtype_of(expected) => Ok(as_type.clone()),
+                    Some(expected) => Err(TypeErrorPath::new(
+                        p,
                         format!(
-                            "carga da variante `{label}` ({pay_ty:?}) não é subtipo de `{expected_ty:?}`"
+                            "payload de variante `{label}` tem tipo `{payload_ty:?}`, esperado `{expected:?}`"
                         ),
                     )),
                     None => Err(TypeErrorPath::new(
-                        err_path,
-                        format!("rótulo `{label}` não pertence ao tipo variante `{as_type:?}`"),
+                        p,
+                        format!("rótulo `{label}` ausente no tipo variante"),
                     )),
                 },
                 other => Err(TypeErrorPath::new(
-                    err_path,
-                    format!("anotação `as` da variante deve ser `Variant`, encontrado `{other:?}`"),
+                    p,
+                    format!("anotação `as` em variante exige `ExtType::Variant`, encontrado `{other:?}`"),
                 )),
             }
         }
-
         ExtTerm::Case { scrutinee, branches } => {
-            let mut sp = path.clone();
-            sp.push("case.scrutinee".into());
-            let scr_ty = type_check_ext(scrutinee, ctx, sp)?;
-            let ExtType::Variant(alts) = scr_ty else {
-                return Err(TypeErrorPath::new(
-                    path,
-                    "`case` exige escrutínio de tipo variante",
-                ));
-            };
-
-            let mut arm_types = Vec::new();
-            for (label, binder, arm_term) in branches {
-                let Some(arm_input_ty) = alts.get(label) else {
+            let scr_p = push_step(&mut path, "case.scrutinee");
+            let scr_ty = type_check_ext(scrutinee, ctx, scr_p.clone())?;
+            let alts = match scr_ty {
+                ExtType::Variant(m) => m,
+                ExtType::Bot => BTreeMap::new(),
+                other => {
                     return Err(TypeErrorPath::new(
-                        path,
-                        format!("ramo `{label}` não existe no tipo variante"),
+                        scr_p,
+                        format!("`case` exige tipo variante, encontrado `{other:?}`"),
                     ));
-                };
-                let mut arm_ctx = ctx.clone();
-                arm_ctx.insert(binder.clone(), arm_input_ty.clone());
-                let mut ap = path.clone();
-                ap.push(format!("case.branch.{label}({binder})"));
-                arm_types.push(type_check_ext(arm_term, &arm_ctx, ap)?);
-            }
-
-            let Some(_first) = arm_types.first() else {
-                return Err(TypeErrorPath::new(path, "`case` sem ramos"));
-            };
-            // escolhe o primeiro tipo que seja supertipo dos demais (ou o primeiro caso)
-            for cand in &arm_types {
-                if arm_types.iter().all(|t| t.is_subtype_of(cand)) {
-                    return Ok(cand.clone());
                 }
+            };
+            if branches.is_empty() {
+                return Err(TypeErrorPath::new(
+                    push_step(&mut path, "case.branches"),
+                    "`case` não pode ter lista vazia de ramos",
+                ));
             }
-            Err(TypeErrorPath::new(
-                path,
-                format!("ramos de `case` incompatíveis sob subtipagem: {arm_types:?}"),
-            ))
+            let mut result_ty: Option<ExtType> = None;
+            for (lbl, binder, arm) in branches {
+                let arm_p = push_step(&mut path, format!("case.arm({lbl})"));
+                let mut arm_ctx = ctx.clone();
+                if let Some(arm_ty) = alts.get(lbl) {
+                    arm_ctx.insert(binder.clone(), arm_ty.clone());
+                } else {
+                    arm_ctx.insert(binder.clone(), ExtType::Bot);
+                }
+                let ty = type_check_ext(arm, &arm_ctx, arm_p.clone())?;
+                result_ty = match result_ty {
+                    None => Some(ty),
+                    Some(prev) if prev.is_subtype_of(&ty) => Some(ty),
+                    Some(prev) if ty.is_subtype_of(&prev) => Some(prev),
+                    Some(prev) => {
+                        return Err(TypeErrorPath::new(
+                            arm_p,
+                            format!("ramos incompatíveis em `case`: `{prev:?}` vs `{ty:?}`"),
+                        ));
+                    }
+                };
+            }
+            Ok(result_ty.unwrap_or(ExtType::Bot))
         }
-
         ExtTerm::Ref(inner) => {
-            let mut p = path;
-            p.push("ref".into());
-            Ok(ExtType::Ref(Box::new(type_check_ext(inner, ctx, p)?)))
+            let inner_ty = type_check_ext(inner, ctx, push_step(&mut path, "ref"))?;
+            Ok(ExtType::Ref(Box::new(inner_ty)))
         }
-
         ExtTerm::Deref(inner) => {
-            let mut p = path.clone();
-            p.push("deref".into());
-            let err_path = p.clone();
-            match type_check_ext(inner, ctx, p)? {
+            let p = push_step(&mut path, "deref");
+            let ty = type_check_ext(inner, ctx, p.clone())?;
+            match ty {
                 ExtType::Ref(inner_ty) => Ok(*inner_ty),
+                ExtType::Bot => Ok(ExtType::Bot),
                 other => Err(TypeErrorPath::new(
-                    err_path,
+                    p,
                     format!("desreferência `!` exige `Ref`, encontrado `{other:?}`"),
                 )),
             }
         }
-
         ExtTerm::Assign(lhs, rhs) => {
-            let mut lp = path.clone();
-            lp.push("assign.lhs".into());
-            let lhs_err_path = lp.clone();
-            let lhs_ty = type_check_ext(lhs, ctx, lp)?;
-
-            let mut rp = path.clone();
-            rp.push("assign.rhs".into());
-            let rhs_err_path = rp.clone();
-            let rhs_ty = type_check_ext(rhs, ctx, rp)?;
-
+            let lhs_p = push_step(&mut path, "assign.lhs");
+            let lhs_ty = type_check_ext(lhs, ctx, lhs_p.clone())?;
+            let rhs_p = push_step(&mut path, "assign.rhs");
+            let rhs_ty = type_check_ext(rhs, ctx, rhs_p.clone())?;
             match lhs_ty {
-                ExtType::Ref(cell_ty) if rhs_ty.is_subtype_of(&cell_ty) => Ok(ExtType::Unit),
-                ExtType::Ref(cell_ty) => Err(TypeErrorPath::new(
-                    rhs_err_path,
-                    format!("atribuição `:=`: valor `{rhs_ty:?}` não é subtipo de `{cell_ty:?}`"),
-                )),
+                ExtType::Ref(cell_ty) => {
+                    if rhs_ty.is_subtype_of(&cell_ty) {
+                        Ok(ExtType::Unit)
+                    } else {
+                        Err(TypeErrorPath::new(
+                            rhs_p,
+                            format!("atribuição incompatível: esperado `{cell_ty:?}`, encontrado `{rhs_ty:?}`"),
+                        ))
+                    }
+                }
+                ExtType::Bot => Ok(ExtType::Unit),
                 other => Err(TypeErrorPath::new(
-                    lhs_err_path,
-                    format!("lado esquerdo de `:=` deve ser `Ref`, encontrado `{other:?}`"),
+                    lhs_p,
+                    format!("atribuição exige `Ref`, encontrado `{other:?}`"),
                 )),
             }
         }
-
+        ExtTerm::Raise(payload) => {
+            let _ = type_check_ext(payload, ctx, push_step(&mut path, "raise"))?;
+            Ok(ExtType::Bot)
+        }
         ExtTerm::TryCatch { body, handler } => {
-            let mut bp = path.clone();
-            bp.push("try.body".into());
-            let body_ty = type_check_ext(body, ctx, bp)?;
-
-            let mut hp = path.clone();
-            hp.push("try.catch".into());
-            let catch_ty = type_check_ext(handler, ctx, hp)?;
-
-            if body_ty == catch_ty || catch_ty.is_subtype_of(&body_ty) {
+            let body_ty = type_check_ext(body, ctx, push_step(&mut path, "try.body"))?;
+            let handler_ty = type_check_ext(handler, ctx, push_step(&mut path, "try.handler"))?;
+            if body_ty.is_subtype_of(&handler_ty) {
+                Ok(handler_ty)
+            } else if handler_ty.is_subtype_of(&body_ty) {
                 Ok(body_ty)
-            } else if body_ty.is_subtype_of(&catch_ty) {
-                Ok(catch_ty)
             } else {
                 Err(TypeErrorPath::new(
-                    path,
-                    format!("`try` ({body_ty:?}) e `catch` ({catch_ty:?}) têm tipos incompatíveis"),
+                    push_step(&mut path, "try.catch"),
+                    format!("tipos incompatíveis em try/catch: `{body_ty:?}` vs `{handler_ty:?}`"),
                 ))
             }
         }
-
-        ExtTerm::Raise(payload) => {
-            let mut pp = path.clone();
-            pp.push("raise".into());
-            let _ = type_check_ext(payload, ctx, pp)?;
-            Ok(ExtType::Bot)
-        }
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtEvalResult {
@@ -402,7 +369,7 @@ impl ExtStore {
 
 pub fn is_ext_value(term: &ExtTerm) -> bool {
     match term {
-        ExtTerm::Unit => true,
+        ExtTerm::Unit | ExtTerm::Loc(_) => true,
         ExtTerm::Pair(a, b) => is_ext_value(a) && is_ext_value(b),
         ExtTerm::Record(fields) => fields.iter().all(|(_, t)| is_ext_value(t)),
         ExtTerm::Variant { payload, .. } => is_ext_value(payload),
@@ -413,6 +380,7 @@ pub fn is_ext_value(term: &ExtTerm) -> bool {
 fn subst_ext(body: &ExtTerm, binder: &str, replacement: &ExtTerm) -> ExtTerm {
     match body {
         ExtTerm::Unit => ExtTerm::Unit,
+        ExtTerm::Loc(l) => ExtTerm::Loc(*l),
         ExtTerm::Var(name) => {
             if name == binder {
                 replacement.clone()
@@ -449,7 +417,9 @@ fn subst_ext(body: &ExtTerm, binder: &str, replacement: &ExtTerm) -> ExtTerm {
                 .map(|(k, v)| (k.clone(), subst_ext(v, binder, replacement)))
                 .collect(),
         ),
-        ExtTerm::Proj(t, label) => ExtTerm::Proj(Box::new(subst_ext(t, binder, replacement)), label.clone()),
+        ExtTerm::Proj(t, label) => {
+            ExtTerm::Proj(Box::new(subst_ext(t, binder, replacement)), label.clone())
+        }
         ExtTerm::Variant {
             label,
             payload,
@@ -490,81 +460,86 @@ fn subst_ext(body: &ExtTerm, binder: &str, replacement: &ExtTerm) -> ExtTerm {
     }
 }
 
-/// Executa um único passo de redução em `cur` sobre `store`.
-/// Retorna `Ok(Some(next_term))` quando houve progresso, `Ok(None)` quando já é valor,
-/// ou `Err(ExtEvalResult::Raised(...))` / `Err(ExtEvalResult::Stuck(...))`.
 fn step_ext(cur: ExtTerm, store: &mut ExtStore) -> Result<Option<ExtTerm>, ExtEvalResult> {
     if is_ext_value(&cur) {
         return Ok(None);
     }
-
     match cur {
-                ExtTerm::Unit => Ok(None),
-
-ExtTerm::Var(name) => Err(ExtEvalResult::Stuck(format!("variável livre `{name}`"))),
-
+        ExtTerm::Unit | ExtTerm::Loc(_) => Ok(None),
+        ExtTerm::Var(name) => Err(ExtEvalResult::Stuck(format!("variável livre `{name}`"))),
         ExtTerm::Let { binder, bound, body } => {
             if is_ext_value(&bound) {
                 Ok(Some(subst_ext(&body, &binder, &bound)))
+            } else if let Some(next_b) = step_ext(*bound, store)? {
+                Ok(Some(ExtTerm::Let {
+                    binder,
+                    bound: Box::new(next_b),
+                    body,
+                }))
             } else {
-                match step_ext(*bound, store)? {
-                    Some(next_bound) => Ok(Some(ExtTerm::Let {
-                        binder,
-                        bound: Box::new(next_bound),
-                        body,
-                    })),
-                    None => Ok(Some(subst_ext(&body, &binder, &ExtTerm::Unit))),
-                }
+                Err(ExtEvalResult::Stuck("let: expressão vinculada não reduzível".into()))
             }
         }
-
         ExtTerm::Pair(left, right) => {
             if !is_ext_value(&left) {
-                let next_l = step_ext(*left, store)?.unwrap_or(ExtTerm::Unit);
-                Ok(Some(ExtTerm::Pair(Box::new(next_l), right)))
+                if let Some(next_l) = step_ext(*left, store)? {
+                    Ok(Some(ExtTerm::Pair(Box::new(next_l), right)))
+                } else {
+                    Err(ExtEvalResult::Stuck("par: primeiro elemento não reduzível".into()))
+                }
             } else if !is_ext_value(&right) {
-                let next_r = step_ext(*right, store)?.unwrap_or(ExtTerm::Unit);
-                Ok(Some(ExtTerm::Pair(left, Box::new(next_r))))
+                if let Some(next_r) = step_ext(*right, store)? {
+                    Ok(Some(ExtTerm::Pair(left, Box::new(next_r))))
+                } else {
+                    Err(ExtEvalResult::Stuck("par: segundo elemento não reduzível".into()))
+                }
             } else {
                 Ok(None)
             }
         }
-
         ExtTerm::Fst(inner) => match *inner {
             ExtTerm::Pair(a, b) if is_ext_value(&a) && is_ext_value(&b) => Ok(Some(*a)),
             other => {
-                let next_o = step_ext(other, store)?.unwrap_or(ExtTerm::Unit);
-                Ok(Some(ExtTerm::Fst(Box::new(next_o))))
+                if let Some(next_o) = step_ext(other, store)? {
+                    Ok(Some(ExtTerm::Fst(Box::new(next_o))))
+                } else {
+                    Err(ExtEvalResult::Stuck("fst: operando não reduzível".into()))
+                }
             }
         },
-
         ExtTerm::Snd(inner) => match *inner {
             ExtTerm::Pair(a, b) if is_ext_value(&a) && is_ext_value(&b) => Ok(Some(*b)),
             other => {
-                let next_o = step_ext(other, store)?.unwrap_or(ExtTerm::Unit);
-                Ok(Some(ExtTerm::Snd(Box::new(next_o))))
+                if let Some(next_o) = step_ext(other, store)? {
+                    Ok(Some(ExtTerm::Snd(Box::new(next_o))))
+                } else {
+                    Err(ExtEvalResult::Stuck("snd: operando não reduzível".into()))
+                }
             }
         },
-
         ExtTerm::Record(fields) => {
+            let all_vals = fields.iter().all(|(_, t)| is_ext_value(t));
+            if all_vals {
+                return Ok(None);
+            }
             let mut next_fields = Vec::with_capacity(fields.len());
             let mut stepped = false;
             for (k, v) in fields {
                 if !stepped && !is_ext_value(&v) {
-                    let nv = step_ext(v, store)?.unwrap_or(ExtTerm::Unit);
-                    next_fields.push((k, nv));
-                    stepped = true;
+                    if let Some(nv) = step_ext(v, store)? {
+                        next_fields.push((k, nv));
+                        stepped = true;
+                    } else {
+                        return Err(ExtEvalResult::Stuck(format!(
+                            "registro: campo `{k}` não reduzível"
+                        )));
+                    }
                 } else {
                     next_fields.push((k, v));
                 }
             }
-            if stepped {
-                Ok(Some(ExtTerm::Record(next_fields)))
-            } else {
-                Ok(None)
-            }
+            Ok(Some(ExtTerm::Record(next_fields)))
         }
-
         ExtTerm::Proj(inner, label) => {
             if is_ext_value(&inner) {
                 match *inner {
@@ -573,15 +548,17 @@ ExtTerm::Var(name) => Err(ExtEvalResult::Stuck(format!("variável livre `{name}`
                         None => Err(ExtEvalResult::Stuck(format!("campo `{label}` inexistente"))),
                     },
                     other => Err(ExtEvalResult::Stuck(format!(
-                        "projeção `.{label}` em não-registro: {other:?}"
+                        "projeção `.{label}` em não-registro `{other:?}`"
                     ))),
                 }
+            } else if let Some(next_i) = step_ext(*inner, store)? {
+                Ok(Some(ExtTerm::Proj(Box::new(next_i), label)))
             } else {
-                let next_o = step_ext(*inner, store)?.unwrap_or(ExtTerm::Unit);
-                Ok(Some(ExtTerm::Proj(Box::new(next_o), label)))
+                Err(ExtEvalResult::Stuck(format!(
+                    "projeção `.{label}`: operando não reduzível"
+                )))
             }
         }
-
         ExtTerm::Variant {
             label,
             payload,
@@ -589,93 +566,127 @@ ExtTerm::Var(name) => Err(ExtEvalResult::Stuck(format!("variável livre `{name}`
         } => {
             if is_ext_value(&payload) {
                 Ok(None)
-            } else {
-                let next_p = step_ext(*payload, store)?.unwrap_or(ExtTerm::Unit);
+            } else if let Some(next_p) = step_ext(*payload, store)? {
                 Ok(Some(ExtTerm::Variant {
                     label,
                     payload: Box::new(next_p),
                     as_type,
                 }))
+            } else {
+                Err(ExtEvalResult::Stuck("variante: payload não reduzível".into()))
             }
         }
-
-        ExtTerm::Case { scrutinee, branches } => {
-            if is_ext_value(&scrutinee) {
-                match *scrutinee {
-                    ExtTerm::Variant { label, payload, .. } => {
-                        match branches.into_iter().find(|(lbl, _, _)| lbl == &label) {
-                            Some((_, binder, arm)) => Ok(Some(subst_ext(&arm, &binder, &payload))),
-                            None => Err(ExtEvalResult::Stuck(format!(
-                                "ramo `{label}` ausente em case"
-                            ))),
-                        }
-                    }
-                    other => Err(ExtEvalResult::Stuck(format!(
-                        "`case` exige variante, encontrado: {other:?}"
+        ExtTerm::Case { scrutinee, branches } => match *scrutinee {
+            ExtTerm::Variant { label, payload, .. } if is_ext_value(&payload) => {
+                match branches.into_iter().find(|(lbl, _, _)| *lbl == label) {
+                    Some((_, binder, arm)) => Ok(Some(subst_ext(&arm, &binder, &payload))),
+                    None => Err(ExtEvalResult::Stuck(format!(
+                        "ramo `{label}` ausente em case"
                     ))),
                 }
-            } else {
-                let next_s = step_ext(*scrutinee, store)?.unwrap_or(ExtTerm::Unit);
-                Ok(Some(ExtTerm::Case {
-                    scrutinee: Box::new(next_s),
-                    branches,
-                }))
             }
-        }
-
+            other => {
+                if let Some(next_s) = step_ext(other, store)? {
+                    Ok(Some(ExtTerm::Case {
+                        scrutinee: Box::new(next_s),
+                        branches,
+                    }))
+                } else {
+                    Err(ExtEvalResult::Stuck("case: escrutínio não reduzível".into()))
+                }
+            }
+        },
         ExtTerm::Raise(payload) => {
             if is_ext_value(&payload) {
                 Err(ExtEvalResult::Raised(*payload))
-            } else {
-                let next_p = step_ext(*payload, store)?.unwrap_or(ExtTerm::Unit);
+            } else if let Some(next_p) = step_ext(*payload, store)? {
                 Ok(Some(ExtTerm::Raise(Box::new(next_p))))
-            }
-        }
-
-        ExtTerm::TryCatch { body, handler } => {
-            if is_ext_value(&body) {
-                Ok(Some(*body))
             } else {
-                match step_ext(*body, store) {
-                    Ok(Some(next_b)) => Ok(Some(ExtTerm::TryCatch {
-                        body: Box::new(next_b),
-                        handler,
-                    })),
-                    Ok(None) => Ok(Some(*handler)),
-                    Err(ExtEvalResult::Raised(_)) => Ok(Some(*handler)),
-                    Err(other) => Err(other),
-                }
+                Err(ExtEvalResult::Stuck("raise: payload não reduzível".into()))
             }
         }
-
+        ExtTerm::TryCatch { body, handler } => {
+            let body_val = *body;
+            if is_ext_value(&body_val) {
+                return Ok(Some(body_val));
+            }
+            match step_ext(body_val, store) {
+                Ok(Some(next_b)) => Ok(Some(ExtTerm::TryCatch {
+                    body: Box::new(next_b),
+                    handler,
+                })),
+                Ok(None) => Ok(None),
+                Err(ExtEvalResult::Raised(_)) => Ok(Some(*handler)),
+                Err(other) => Err(other),
+            }
+        },
         ExtTerm::Ref(inner) => {
             if is_ext_value(&inner) {
-                let _loc = store.alloc(*inner);
-                Ok(Some(ExtTerm::Unit))
-            } else {
-                let next_i = step_ext(*inner, store)?.unwrap_or(ExtTerm::Unit);
+                let loc = store.alloc(*inner);
+                Ok(Some(ExtTerm::Loc(loc)))
+            } else if let Some(next_i) = step_ext(*inner, store)? {
                 Ok(Some(ExtTerm::Ref(Box::new(next_i))))
+            } else {
+                Err(ExtEvalResult::Stuck("ref: operando não reduzível".into()))
             }
         }
-
-        ExtTerm::Deref(_) => Err(ExtEvalResult::Stuck(
-            "desreferência exige localização/valor de referência".into(),
-        )),
-
-        ExtTerm::Assign(_, _) => Err(ExtEvalResult::Stuck(
-            "atribuição exige localização/valor de referência".into(),
-        )),
+        ExtTerm::Deref(inner) => match *inner {
+            ExtTerm::Loc(loc) => match store.read(loc) {
+                Some(v) => Ok(Some(v.clone())),
+                None => Err(ExtEvalResult::Stuck(format!(
+                    "localização inválida `{loc}` em deref"
+                ))),
+            },
+            other => {
+                if let Some(next_o) = step_ext(other, store)? {
+                    Ok(Some(ExtTerm::Deref(Box::new(next_o))))
+                } else {
+                    Err(ExtEvalResult::Stuck(
+                        "desreferência exige localização/valor de referência".into(),
+                    ))
+                }
+            }
+        },
+        ExtTerm::Assign(lhs, rhs) => match (*lhs, *rhs) {
+            (ExtTerm::Loc(loc), val) if is_ext_value(&val) => match store.write(loc, val) {
+                Ok(()) => Ok(Some(ExtTerm::Unit)),
+                Err(bad) => Err(ExtEvalResult::Stuck(format!(
+                    "localização inválida `{bad}` em assign"
+                ))),
+            },
+            (ExtTerm::Loc(loc), rhs_term) => {
+                if let Some(next_rhs) = step_ext(rhs_term, store)? {
+                    Ok(Some(ExtTerm::Assign(
+                        Box::new(ExtTerm::Loc(loc)),
+                        Box::new(next_rhs),
+                    )))
+                } else {
+                    Err(ExtEvalResult::Stuck("assign: lado direito não reduzível".into()))
+                }
+            }
+            (lhs_term, rhs_term) => {
+                if let Some(next_lhs) = step_ext(lhs_term, store)? {
+                    Ok(Some(ExtTerm::Assign(Box::new(next_lhs), Box::new(rhs_term))))
+                } else {
+                    Err(ExtEvalResult::Stuck(
+                        "atribuição exige localização/valor de referência".into(),
+                    ))
+                }
+            }
+        },
     }
 }
 
-/// Avalia um termo estendido até valor, exceção capturada/não capturada, travamento ou falta de fuel.
 pub fn eval_ext_with_fuel(term: &ExtTerm, store: &mut ExtStore, mut fuel: usize) -> ExtEvalResult {
     let mut cur = term.clone();
     while fuel > 0 {
+        if is_ext_value(&cur) {
+            return ExtEvalResult::Value(cur);
+        }
         fuel -= 1;
         match step_ext(cur.clone(), store) {
-            Ok(None) => return ExtEvalResult::Value(cur),
             Ok(Some(next)) => cur = next,
+            Ok(None) => return ExtEvalResult::Value(cur),
             Err(res) => return res,
         }
     }
@@ -686,16 +697,45 @@ pub fn eval_ext_with_fuel(term: &ExtTerm, store: &mut ExtStore, mut fuel: usize)
     }
 }
 
-/// Constrói um `ExtTerm::Let` a partir de um ligador, expressão vinculada e corpo,
-/// preservando o escopo léxico do ligador.
-pub fn ext_let_from_binder(
-    binder: impl Into<String>,
-    bound: ExtTerm,
-    body: ExtTerm,
-) -> ExtTerm {
+pub fn ext_let_from_binder(binder: &str, bound: ExtTerm, body: ExtTerm) -> ExtTerm {
     ExtTerm::Let {
-        binder: binder.into(),
+        binder: binder.to_string(),
         bound: Box::new(bound),
         body: Box::new(body),
     }
 }
+
+pub const EXT_EXAMPLES: &[Example] = &[
+    Example {
+        title: "Unit e sequência com let",
+        source: "let _ = unit in unit",
+    },
+    Example {
+        title: "Let com sombreamento de ligador",
+        source: "let x = {a = unit, b = (unit, unit)} in let x = x.b in x.1",
+    },
+    Example {
+        title: "Pares e projeções (.1 / .2)",
+        source: "let p = (unit, (unit, unit)) in (p.2).1",
+    },
+    Example {
+        title: "Registros e projeção por rótulo",
+        source: "let r = {ok = unit, flag = unit} in r.ok",
+    },
+    Example {
+        title: "Variantes e casamento de padrões (case)",
+        source: "case <ok = unit> as <ok: Unit, err: Unit> of <ok = x> => x | <err = e> => raise e",
+    },
+    Example {
+        title: "Referências: alocação, atribuição e leitura",
+        source: "let r = ref unit in let _ = (r := unit) in !r",
+    },
+    Example {
+        title: "Exceções: raise e recuperação com try/catch",
+        source: "try (raise unit) catch unit",
+    },
+    Example {
+        title: "Erro de tipo com caminho estrutural",
+        source: "let r = {a = unit} in r.inexistente",
+    },
+];

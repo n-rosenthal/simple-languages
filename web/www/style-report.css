@@ -519,3 +519,87 @@ code, pre, .rv-term, .rv-block, .rv-instr-pill {
   padding: 0.25rem 0.55rem;
   cursor: pointer;
 }
+/* Garante rolagem livre em toda a página e em todos os painéis/containers */
+html, body {
+  height: auto !important;
+  min-height: 100vh !important;
+  max-height: none !important;
+  overflow: visible !important;
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+}
+
+*, *::before, *::after {
+  max-height: none !important;
+}
+
+div, section, aside, main, article, header, footer, nav, ul, ol, pre, textarea {
+  overflow: visible !important;
+}
+
+#log,
+.examples,
+.examples-list,
+.rv-challenges-panel,
+.rv-tab-body,
+.rv-side-body {
+  overflow: auto !important;
+}
+/* Corrige sobreposição horizontal nos cartões de exemplos e colunas */
+.examples,
+.examples > *,
+.example,
+.example-card,
+.example-item,
+.rv-side,
+.rv-side > *,
+.rv-side-body {
+  position: static !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.examples pre,
+.examples code,
+.example pre,
+.example code,
+.example-code,
+.rv-side pre,
+.rv-side code {
+  display: block !important;
+  position: static !important;
+  max-width: 100% !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  overflow-x: auto !important;
+  margin: 0.25rem 0 0 0 !important;
+}
+/* Contém a largura das árvores de derivação (TYPE/SMALL-STEP/BIG-STEP) na coluna central */
+main > *,
+.app > *,
+.layout > *,
+.grid > *,
+.inspector,
+.panel,
+.card,
+.proof,
+.derivation,
+.tree,
+.step-list,
+.katex-display {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.inspector,
+.panel,
+.proof,
+.derivation,
+.tree,
+.katex-display {
+  overflow-x: auto !important;
+  overflow-y: visible !important;
+}
