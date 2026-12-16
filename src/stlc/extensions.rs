@@ -204,10 +204,11 @@ pub fn type_check_ext(
         ExtTerm::Proj(inner, label) => {
             let mut p = path.clone();
             p.push(format!("proj.{label}"));
+            let err_path = p.clone();
             match type_check_ext(inner, ctx, p)? {
                 ExtType::Record(fields) => fields.get(label).cloned().ok_or_else(|| {
                     TypeErrorPath::new(
-                        path,
+                        err_path,
                         format!("campo `{label}` ausente no registro"),
                     )
                 }),
@@ -221,24 +222,25 @@ pub fn type_check_ext(
         ExtTerm::Variant { label, payload, as_type } => {
             let mut vp = path.clone();
             vp.push(format!("variant.{label}"));
+            let err_path = vp.clone();
             let pay_ty = type_check_ext(payload, ctx, vp)?;
 
             match as_type {
                 ExtType::Variant(alts) => match alts.get(label) {
                     Some(expected_ty) if pay_ty.is_subtype_of(expected_ty) => Ok(as_type.clone()),
                     Some(expected_ty) => Err(TypeErrorPath::new(
-                        path,
+                        err_path,
                         format!(
                             "carga da variante `{label}` ({pay_ty:?}) não é subtipo de `{expected_ty:?}`"
                         ),
                     )),
                     None => Err(TypeErrorPath::new(
-                        path,
+                        err_path,
                         format!("rótulo `{label}` não pertence ao tipo variante `{as_type:?}`"),
                     )),
                 },
                 other => Err(TypeErrorPath::new(
-                    path,
+                    err_path,
                     format!("anotação `as` da variante deve ser `Variant`, encontrado `{other:?}`"),
                 )),
             }
@@ -270,7 +272,7 @@ pub fn type_check_ext(
                 arm_types.push(type_check_ext(arm_term, &arm_ctx, ap)?);
             }
 
-            let Some(first) = arm_types.first() else {
+            let Some(_first) = arm_types.first() else {
                 return Err(TypeErrorPath::new(path, "`case` sem ramos"));
             };
             // escolhe o primeiro tipo que seja supertipo dos demais (ou o primeiro caso)
@@ -294,10 +296,11 @@ pub fn type_check_ext(
         ExtTerm::Deref(inner) => {
             let mut p = path.clone();
             p.push("deref".into());
+            let err_path = p.clone();
             match type_check_ext(inner, ctx, p)? {
                 ExtType::Ref(inner_ty) => Ok(*inner_ty),
                 other => Err(TypeErrorPath::new(
-                    path,
+                    err_path,
                     format!("desreferência `!` exige `Ref`, encontrado `{other:?}`"),
                 )),
             }
@@ -306,20 +309,22 @@ pub fn type_check_ext(
         ExtTerm::Assign(lhs, rhs) => {
             let mut lp = path.clone();
             lp.push("assign.lhs".into());
+            let lhs_err_path = lp.clone();
             let lhs_ty = type_check_ext(lhs, ctx, lp)?;
 
             let mut rp = path.clone();
             rp.push("assign.rhs".into());
+            let rhs_err_path = rp.clone();
             let rhs_ty = type_check_ext(rhs, ctx, rp)?;
 
             match lhs_ty {
                 ExtType::Ref(cell_ty) if rhs_ty.is_subtype_of(&cell_ty) => Ok(ExtType::Unit),
                 ExtType::Ref(cell_ty) => Err(TypeErrorPath::new(
-                    path,
+                    rhs_err_path,
                     format!("atribuição `:=`: valor `{rhs_ty:?}` não é subtipo de `{cell_ty:?}`"),
                 )),
                 other => Err(TypeErrorPath::new(
-                    path,
+                    lhs_err_path,
                     format!("lado esquerdo de `:=` deve ser `Ref`, encontrado `{other:?}`"),
                 )),
             }

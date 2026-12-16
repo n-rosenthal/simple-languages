@@ -1,3 +1,4 @@
+import { applySavedTheme, createThemeButton, bindReportExtras } from "./shell-extras.js";
 // Front-end do interpretador de linguagens do TAPL.
 // Workspace em 3 colunas: Console (REPL/Buffer), Inspetor Focado e Contexto/Referência.
 
@@ -238,6 +239,7 @@ function focusInInspector(entryData, entryNode = null) {
       tab: TAB_FOR_MODE[playground.mode()],
       rawElement: rawContainer,
       onRuleClick: (ruleName) => jumpToRule(ruleName),
+      onSwitchNotation: (targetLang) => reportExtras?.onSwitchNotation?.(targetLang),
       onIncreaseFuel: (delta) => {
         const nextFuel = playground.setFuel(playground.fuel() + delta);
         el.fuel.value = nextFuel;
@@ -293,6 +295,7 @@ function addEntry(input, kind, text, blocks = [], analysis = null) {
   el.log.scrollTop = el.log.scrollHeight;
 
   focusInInspector(entryData, entry);
+  if (entryData.analysis) reportExtras?.updateChallenges?.(entryData.analysis);
 }
 
 function clearLog() {
@@ -640,12 +643,35 @@ function fatal(error) {
 }
 
 async function main() {
+  applySavedTheme();
   try {
     await init();
   } catch (error) {
     fatal(error);
     return;
   }
+
+  
+  const extrasBar = document.getElementById("rv-extras-bar");
+  const challengesPanel = document.getElementById("rv-challenges-panel");
+  if (extrasBar) {
+    extrasBar.append(createThemeButton());
+  }
+  const reportExtras = bindReportExtras({
+    getCurrentLanguage: () => playground?.language?.(),
+    getCurrentSource: () => (el.line?.value?.trim() || lastTerm || ""),
+    setLanguageAndSource(lang, sample) {
+      if (!lang) return;
+      if (playground?.language?.() !== lang) {
+        openLanguage(lang);
+      }
+      if (typeof sample === "string" && el.line) {
+        el.line.value = sample;
+        execute(sample);
+      }
+    },
+    challengesContainer: challengesPanel,
+  });
 
   const names = languages();
   fill(el.language, names);
