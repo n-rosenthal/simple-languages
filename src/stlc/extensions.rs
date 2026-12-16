@@ -359,3 +359,329 @@ pub fn type_check_ext(
         }
     }
 }
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtEvalResult {
+    Value(ExtTerm),
+    Raised(ExtTerm),
+    Stuck(String),
+    OutOfFuel,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtStore {
+    cells: Vec<ExtTerm>,
+}
+
+impl ExtStore {
+    pub fn new() -> Self {
+        Self { cells: Vec::new() }
+    }
+
+    pub fn alloc(&mut self, val: ExtTerm) -> usize {
+        let loc = self.cells.len();
+        self.cells.push(val);
+        loc
+    }
+
+    pub fn read(&self, loc: usize) -> Option<&ExtTerm> {
+        self.cells.get(loc)
+    }
+
+    pub fn write(&mut self, loc: usize, val: ExtTerm) -> Result<(), usize> {
+        match self.cells.get_mut(loc) {
+            Some(slot) => {
+                *slot = val;
+                Ok(())
+            }
+            None => Err(loc),
+        }
+    }
+}
+
+pub fn is_ext_value(term: &ExtTerm) -> bool {
+    match term {
+        ExtTerm::Unit => true,
+        ExtTerm::Pair(a, b) => is_ext_value(a) && is_ext_value(b),
+        ExtTerm::Record(fields) => fields.iter().all(|(_, t)| is_ext_value(t)),
+        ExtTerm::Variant { payload, .. } => is_ext_value(payload),
+        _ => false,
+    }
+}
+
+fn subst_ext(body: &ExtTerm, binder: &str, replacement: &ExtTerm) -> ExtTerm {
+    match body {
+        ExtTerm::Unit => ExtTerm::Unit,
+        ExtTerm::Var(name) => {
+            if name == binder {
+                replacement.clone()
+            } else {
+                ExtTerm::Var(name.clone())
+            }
+        }
+        ExtTerm::Let {
+            binder: b,
+            bound,
+            body: inner,
+        } => {
+            let new_bound = Box::new(subst_ext(bound, binder, replacement));
+            let new_body = if b == binder {
+                inner.clone()
+            } else {
+                Box::new(subst_ext(inner, binder, replacement))
+            };
+            ExtTerm::Let {
+                binder: b.clone(),
+                bound: new_bound,
+                body: new_body,
+            }
+        }
+        ExtTerm::Pair(a, b) => ExtTerm::Pair(
+            Box::new(subst_ext(a, binder, replacement)),
+            Box::new(subst_ext(b, binder, replacement)),
+        ),
+        ExtTerm::Fst(t) => ExtTerm::Fst(Box::new(subst_ext(t, binder, replacement))),
+        ExtTerm::Snd(t) => ExtTerm::Snd(Box::new(subst_ext(t, binder, replacement))),
+        ExtTerm::Record(fields) => ExtTerm::Record(
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), subst_ext(v, binder, replacement)))
+                .collect(),
+        ),
+        ExtTerm::Proj(t, label) => ExtTerm::Proj(Box::new(subst_ext(t, binder, replacement)), label.clone()),
+        ExtTerm::Variant {
+            label,
+            payload,
+            as_type,
+        } => ExtTerm::Variant {
+            label: label.clone(),
+            payload: Box::new(subst_ext(payload, binder, replacement)),
+            as_type: as_type.clone(),
+        },
+        ExtTerm::Case {
+            scrutinee,
+            branches,
+        } => ExtTerm::Case {
+            scrutinee: Box::new(subst_ext(scrutinee, binder, replacement)),
+            branches: branches
+                .iter()
+                .map(|(lbl, var, arm)| {
+                    let next_arm = if var == binder {
+                        arm.clone()
+                    } else {
+                        subst_ext(arm, binder, replacement)
+                    };
+                    (lbl.clone(), var.clone(), next_arm)
+                })
+                .collect(),
+        },
+        ExtTerm::Ref(t) => ExtTerm::Ref(Box::new(subst_ext(t, binder, replacement))),
+        ExtTerm::Deref(t) => ExtTerm::Deref(Box::new(subst_ext(t, binder, replacement))),
+        ExtTerm::Assign(lhs, rhs) => ExtTerm::Assign(
+            Box::new(subst_ext(lhs, binder, replacement)),
+            Box::new(subst_ext(rhs, binder, replacement)),
+        ),
+        ExtTerm::TryCatch { body: b, handler } => ExtTerm::TryCatch {
+            body: Box::new(subst_ext(b, binder, replacement)),
+            handler: Box::new(subst_ext(handler, binder, replacement)),
+        },
+        ExtTerm::Raise(t) => ExtTerm::Raise(Box::new(subst_ext(t, binder, replacement))),
+    }
+}
+
+/// Executa um único passo de redução em `cur` sobre `store`.
+/// Retorna `Ok(Some(next_term))` quando houve progresso, `Ok(None)` quando já é valor,
+/// ou `Err(ExtEvalResult::Raised(...))` / `Err(ExtEvalResult::Stuck(...))`.
+fn step_ext(cur: ExtTerm, store: &mut ExtStore) -> Result<Option<ExtTerm>, ExtEvalResult> {
+    if is_ext_value(&cur) {
+        return Ok(None);
+    }
+
+    match cur {
+                ExtTerm::Unit => Ok(None),
+
+ExtTerm::Var(name) => Err(ExtEvalResult::Stuck(format!("variável livre `{name}`"))),
+
+        ExtTerm::Let { binder, bound, body } => {
+            if is_ext_value(&bound) {
+                Ok(Some(subst_ext(&body, &binder, &bound)))
+            } else {
+                match step_ext(*bound, store)? {
+                    Some(next_bound) => Ok(Some(ExtTerm::Let {
+                        binder,
+                        bound: Box::new(next_bound),
+                        body,
+                    })),
+                    None => Ok(Some(subst_ext(&body, &binder, &ExtTerm::Unit))),
+                }
+            }
+        }
+
+        ExtTerm::Pair(left, right) => {
+            if !is_ext_value(&left) {
+                let next_l = step_ext(*left, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Pair(Box::new(next_l), right)))
+            } else if !is_ext_value(&right) {
+                let next_r = step_ext(*right, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Pair(left, Box::new(next_r))))
+            } else {
+                Ok(None)
+            }
+        }
+
+        ExtTerm::Fst(inner) => match *inner {
+            ExtTerm::Pair(a, b) if is_ext_value(&a) && is_ext_value(&b) => Ok(Some(*a)),
+            other => {
+                let next_o = step_ext(other, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Fst(Box::new(next_o))))
+            }
+        },
+
+        ExtTerm::Snd(inner) => match *inner {
+            ExtTerm::Pair(a, b) if is_ext_value(&a) && is_ext_value(&b) => Ok(Some(*b)),
+            other => {
+                let next_o = step_ext(other, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Snd(Box::new(next_o))))
+            }
+        },
+
+        ExtTerm::Record(fields) => {
+            let mut next_fields = Vec::with_capacity(fields.len());
+            let mut stepped = false;
+            for (k, v) in fields {
+                if !stepped && !is_ext_value(&v) {
+                    let nv = step_ext(v, store)?.unwrap_or(ExtTerm::Unit);
+                    next_fields.push((k, nv));
+                    stepped = true;
+                } else {
+                    next_fields.push((k, v));
+                }
+            }
+            if stepped {
+                Ok(Some(ExtTerm::Record(next_fields)))
+            } else {
+                Ok(None)
+            }
+        }
+
+        ExtTerm::Proj(inner, label) => {
+            if is_ext_value(&inner) {
+                match *inner {
+                    ExtTerm::Record(fields) => match fields.into_iter().find(|(k, _)| *k == label) {
+                        Some((_, v)) => Ok(Some(v)),
+                        None => Err(ExtEvalResult::Stuck(format!("campo `{label}` inexistente"))),
+                    },
+                    other => Err(ExtEvalResult::Stuck(format!(
+                        "projeção `.{label}` em não-registro: {other:?}"
+                    ))),
+                }
+            } else {
+                let next_o = step_ext(*inner, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Proj(Box::new(next_o), label)))
+            }
+        }
+
+        ExtTerm::Variant {
+            label,
+            payload,
+            as_type,
+        } => {
+            if is_ext_value(&payload) {
+                Ok(None)
+            } else {
+                let next_p = step_ext(*payload, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Variant {
+                    label,
+                    payload: Box::new(next_p),
+                    as_type,
+                }))
+            }
+        }
+
+        ExtTerm::Case { scrutinee, branches } => {
+            if is_ext_value(&scrutinee) {
+                match *scrutinee {
+                    ExtTerm::Variant { label, payload, .. } => {
+                        match branches.into_iter().find(|(lbl, _, _)| lbl == &label) {
+                            Some((_, binder, arm)) => Ok(Some(subst_ext(&arm, &binder, &payload))),
+                            None => Err(ExtEvalResult::Stuck(format!(
+                                "ramo `{label}` ausente em case"
+                            ))),
+                        }
+                    }
+                    other => Err(ExtEvalResult::Stuck(format!(
+                        "`case` exige variante, encontrado: {other:?}"
+                    ))),
+                }
+            } else {
+                let next_s = step_ext(*scrutinee, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Case {
+                    scrutinee: Box::new(next_s),
+                    branches,
+                }))
+            }
+        }
+
+        ExtTerm::Raise(payload) => {
+            if is_ext_value(&payload) {
+                Err(ExtEvalResult::Raised(*payload))
+            } else {
+                let next_p = step_ext(*payload, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Raise(Box::new(next_p))))
+            }
+        }
+
+        ExtTerm::TryCatch { body, handler } => {
+            if is_ext_value(&body) {
+                Ok(Some(*body))
+            } else {
+                match step_ext(*body, store) {
+                    Ok(Some(next_b)) => Ok(Some(ExtTerm::TryCatch {
+                        body: Box::new(next_b),
+                        handler,
+                    })),
+                    Ok(None) => Ok(Some(*handler)),
+                    Err(ExtEvalResult::Raised(_)) => Ok(Some(*handler)),
+                    Err(other) => Err(other),
+                }
+            }
+        }
+
+        ExtTerm::Ref(inner) => {
+            if is_ext_value(&inner) {
+                let _loc = store.alloc(*inner);
+                Ok(Some(ExtTerm::Unit))
+            } else {
+                let next_i = step_ext(*inner, store)?.unwrap_or(ExtTerm::Unit);
+                Ok(Some(ExtTerm::Ref(Box::new(next_i))))
+            }
+        }
+
+        ExtTerm::Deref(_) => Err(ExtEvalResult::Stuck(
+            "desreferência exige localização/valor de referência".into(),
+        )),
+
+        ExtTerm::Assign(_, _) => Err(ExtEvalResult::Stuck(
+            "atribuição exige localização/valor de referência".into(),
+        )),
+    }
+}
+
+/// Avalia um termo estendido até valor, exceção capturada/não capturada, travamento ou falta de fuel.
+pub fn eval_ext_with_fuel(term: &ExtTerm, store: &mut ExtStore, mut fuel: usize) -> ExtEvalResult {
+    let mut cur = term.clone();
+    while fuel > 0 {
+        fuel -= 1;
+        match step_ext(cur.clone(), store) {
+            Ok(None) => return ExtEvalResult::Value(cur),
+            Ok(Some(next)) => cur = next,
+            Err(res) => return res,
+        }
+    }
+    if is_ext_value(&cur) {
+        ExtEvalResult::Value(cur)
+    } else {
+        ExtEvalResult::OutOfFuel
+    }
+}
