@@ -380,3 +380,26 @@ main.workspace {
     grid-template-rows: auto;
   }
 }
+/* Ajuste de altura para manter input e barra inferior visíveis sem zoom */
+html, body {
+  min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+#log {
+  max-height: calc(100vh - 230px);
+  overflow-y: auto;
+}
+
+#form,
+.input-area,
+.composer {
+  flex-shrink: 0;
+}
+
+#rv-extras-bar,
+#rv-challenges-panel {
+  max-width: 100%;
+  box-sizing: border-box;
+}

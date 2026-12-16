@@ -3,7 +3,33 @@ import { applySavedTheme, createThemeButton, bindReportExtras } from "./shell-ex
 // Workspace em 3 colunas: Console (REPL/Buffer), Inspetor Focado e Contexto/Referência.
 
 import init, { Playground, languages, modes, report } from "./pkg/simple_languages_web.js";
-import { colorize, renderReport } from "./report-view.js";
+import { renderReport } from "./report-view.js";
+
+function colorize(text, tokens) {
+  if (!Array.isArray(tokens) || tokens.length === 0) {
+    return document.createTextNode(String(text ?? ""));
+  }
+  const chars = [...String(text ?? "")];
+  const frag = document.createDocumentFragment();
+  let cursor = 0;
+  for (const tok of tokens) {
+    const start = Math.max(0, Number(tok?.start ?? 0));
+    const end = Math.max(start, Math.min(chars.length, Number(tok?.end ?? start)));
+    if (start > cursor) {
+      frag.append(chars.slice(cursor, start).join(""));
+    }
+    const cls = tok?.kind ? `tok-${tok.kind}` : "tok";
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = chars.slice(start, end).join("");
+    frag.append(span);
+    cursor = Math.max(cursor, end);
+  }
+  if (cursor < chars.length) {
+    frag.append(chars.slice(cursor).join(""));
+  }
+  return frag;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -295,7 +321,12 @@ function addEntry(input, kind, text, blocks = [], analysis = null) {
   el.log.scrollTop = el.log.scrollHeight;
 
   focusInInspector(entryData, entry);
-  if (entryData.analysis) reportExtras?.updateChallenges?.(entryData.analysis);
+  const challengeReport = entryData.analysis ?? {
+    ok: kind !== "error",
+    language: playground?.language?.(),
+    source: line ?? "",
+  };
+  reportExtras?.updateChallenges?.(challengeReport);
   if (entryData.analysis) reportExtras?.updateChallenges?.(entryData.analysis);
 }
 
@@ -411,7 +442,15 @@ function renderExamples() {
     const run = node("button", "", "▶");
     run.type = "button";
     run.title = "Executar agora";
-    run.addEventListener("click", () => execute(ex.source));
+    run.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (el.line) {
+        el.line.value = ex.source;
+        autosize();
+      }
+      execute(ex.source);
+    });
     head.append(label, run);
 
     const code = node("code", "", ex.source);
@@ -643,6 +682,8 @@ function fatal(error) {
   document.body.replaceChildren(box);
 }
 
+let reportExtras = null;
+
 async function main() {
   applySavedTheme();
   try {
@@ -652,29 +693,6 @@ async function main() {
     return;
   }
 
-  
-  const extrasBar = document.getElementById("rv-extras-bar");
-  const challengesPanel = document.getElementById("rv-challenges-panel");
-  if (extrasBar) {
-    extrasBar.append(createThemeButton());
-  }
-  const reportExtras = bindReportExtras({
-    getCurrentLanguage: () => playground?.language?.(),
-    getCurrentSource: () => (el.line?.value?.trim() || lastTerm || ""),
-    setLanguageAndSource(lang, sample) {
-      if (!lang) return;
-      if (playground?.language?.() !== lang) {
-        openLanguage(lang);
-      }
-      if (typeof sample === "string" && el.line) {
-        el.line.value = sample;
-        execute(sample);
-      }
-    },
-    challengesContainer: challengesPanel,
-  });
-
-  
   const extrasBar = document.getElementById("rv-extras-bar");
   const challengesPanel = document.getElementById("rv-challenges-panel");
   if (extrasBar) {
@@ -687,7 +705,7 @@ async function main() {
     });
     extrasBar.append(drawerBtn, createThemeButton());
   }
-  const reportExtras = bindReportExtras({
+  reportExtras = bindReportExtras({
     getCurrentLanguage: () => playground?.language?.(),
     getCurrentSource: () => (el.line?.value?.trim() || lastTerm || ""),
     setLanguageAndSource(lang, sample) {
@@ -697,12 +715,17 @@ async function main() {
       }
       if (typeof sample === "string" && el.line) {
         el.line.value = sample;
+        if (sample.includes("\n") || sample.includes(";;")) {
+          setInputMode("buffer");
+        }
+        autosize();
         execute(sample);
       }
     },
     challengesContainer: challengesPanel,
   });
 
+  reportExtras?.updateChallenges?.(null);
   const names = languages();
   fill(el.language, names);
   fill(el.mode, modes());

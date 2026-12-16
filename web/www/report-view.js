@@ -454,3 +454,28 @@ export function renderReport(container, report, { tab, onRuleClick, onIncreaseFu
   container.append(bar, body);
   show(initialTab(report, tab));
 }
+export function colorize(text, tokens) {
+  if (!Array.isArray(tokens) || tokens.length === 0) {
+    return document.createTextNode(String(text ?? ""));
+  }
+  const chars = [...String(text ?? "")];
+  const frag = document.createDocumentFragment();
+  let cursor = 0;
+  for (const tok of tokens) {
+    const start = Math.max(0, Number(tok?.start ?? 0));
+    const end = Math.max(start, Math.min(chars.length, Number(tok?.end ?? start)));
+    if (start > cursor) {
+      frag.append(chars.slice(cursor, start).join(""));
+    }
+    const cls = tok?.kind ? `tok-${tok.kind}` : "tok";
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = chars.slice(start, end).join("");
+    frag.append(span);
+    cursor = Math.max(cursor, end);
+  }
+  if (cursor < chars.length) {
+    frag.append(chars.slice(cursor).join(""));
+  }
+  return frag;
+}
