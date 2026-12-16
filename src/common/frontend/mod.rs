@@ -19,6 +19,7 @@
 
 mod lexer;
 mod parser;
+pub mod pretty;
 
 use std::fmt;
 
@@ -30,6 +31,7 @@ pub use parser::{
     delimited, delimited_list, left_chain, many, parse_binary, parse_complete, parse_integer,
     parse_prefix, separated, Assoc, Level, ParseError, TokenStream,
 };
+pub use pretty::{brackets, concat, hardline, join, line, nil, parens, softline, text, Doc};
 
 /// O erro de qualquer fase do front-end.
 #[derive(Debug, Clone, PartialEq, Eq)]

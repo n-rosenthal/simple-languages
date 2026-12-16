@@ -159,7 +159,13 @@ pub trait Language {
     fn highlights(_source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
         None
     }
+
+    /// Pares `(caminho_do_binder, caminho_da_ocorrencia)` para linguagens com `Syntax`.
+    fn bindings(_term: &Self::Term) -> Option<Vec<(Vec<usize>, Vec<usize>)>> {
+        None
+    }
 }
+
 
 /// O que uma linguagem define: quais semânticas existem (as demais são
 /// marcadores `NoTyping`, `NoSmallStep`, `NoBigStep` e `NoCompile`).

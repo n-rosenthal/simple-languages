@@ -1,0 +1,11 @@
+#+TITLE: Simply Typed Lambda Calculus (`stlc`) e Extensões
+#+PROPERTY: header-args :mkdirp yes
+
+* Núcleo e Extensões
+Além das funções tipadas ($\to$) e condicionais (`Bool`), o módulo explora
+extensões clássicas do TAPL:
+- `unit` e pares/registros;
+- expressões `let` com escopo léxico de ligador e sombreamento;
+- variantes (`<l=t as T>` / `case`);
+- referências mutáveis (`ref`, `!`, `:=`);
+- exceções (`try ... catch`, `raise`) e subtipagem (`<:`).

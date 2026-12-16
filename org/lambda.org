@@ -1,0 +1,12 @@
+#+TITLE: Cálculo Lambda Não-Tipado (`lambda` e `nameless_terms`)
+#+PROPERTY: header-args :mkdirp yes
+
+* Visão Geral
+Este documento reúne as notas de estudo do cálculo lambda não-tipado,
+comparando a representação nomeada (`lambda`) com a representação sem nomes
+por índices de De Bruijn (`nameless_terms`), incluindo *shifting*,
+substituição, $\alpha$-equivalência e estratégias de avaliação.
+
+* Conversão entre Nomes e De Bruijn
+- *Remoção de nomes* (`to_nameless`): mapeia variáveis ligadas para índices De Bruijn relativos ao ligador mais próximo.
+- *Restauração de nomes* (`to_named`): escolhe nomes frescos no contexto para evitar captura acidental.

@@ -1,6 +1,7 @@
 // Visualização do relatório JSON (`report(language, source)` do wasm).
-// Inclui: Sincronização bidirecional Texto <-> AST, subárvores retráteis com
-// toolbar, Stepper, Árvores de Derivação com links para Regras e boost de `fuel`.
+// Inclui: Stepper com sincronização AST <-> Texto, Árvores de Derivação,
+// setas/vínculos de binding, alternância nomes <-> De Bruijn, visão da máquina
+// em blocos de pilha e quadros de ambiente, e ação de aumento de `fuel`.
 
 const katex = window.katex;
 
@@ -16,212 +17,185 @@ function el(tag, attrs = {}, ...children) {
 }
 
 function math(target, m) {
-  if (katex) {
+  if (!m) return target;
+  if (katex && m.latex) {
     try {
       katex.render(m.latex, target, { throwOnError: false, displayMode: false });
       return target;
-    } catch (_) { /* cai no texto */ }
+    } catch (_) { /* fallback para texto */ }
   }
-  target.textContent = m.text;
+  target.textContent = m.text ?? "";
   return target;
 }
 
 const slice = (text, range) => (range ? [...text].slice(range.start, range.end).join("") : "");
 
-/** Pedaços do texto: cada token (com a sua classe) e os vazios entre eles. */
-function pieces(length, tokens) {
-  const out = [];
-  let pos = 0;
-  for (const [s, e, k] of tokens ?? []) {
-    if (s > pos) out.push({ s: pos, e: s, k: null });
-    out.push({ s, e, k });
-    pos = e;
-  }
-  if (pos < length) out.push({ s: pos, e: length, k: null });
-  return out;
+function pathKey(path) {
+  return Array.isArray(path) ? path.join(".") : "";
 }
 
-/** Parte os pedaços que atravessam a posição `at`. */
-const cut = (list, at) =>
-  list.flatMap((p) => (p.s < at && at < p.e ? [{ ...p, e: at }, { ...p, s: at }] : [p]));
+function buildBindingMaps(bindings) {
+  const byNode = new Map();
+  const pairs = [];
+  if (!Array.isArray(bindings)) return { byNode, pairs };
 
-/** Destaca no texto os tokens dentro de `span` (nó da AST sob o mouse). */
-function setHoverSpan(termContainer, span) {
-  if (!termContainer) return;
-  for (const tk of termContainer.querySelectorAll(".tk")) {
-    const active = span && Number(tk.dataset.s) >= span.start && Number(tk.dataset.e) <= span.end;
-    tk.classList.toggle("rv-hover-span", Boolean(active));
-  }
+  bindings.forEach((pair, idx) => {
+    const bKey = pathKey(pair.binder);
+    const oKey = pathKey(pair.occurrence);
+    if (!bKey || !oKey) return;
+    pairs.push({ idx: idx + 1, binder: pair.binder, occurrence: pair.occurrence, bKey, oKey });
+
+    if (!byNode.has(bKey)) byNode.set(bKey, []);
+    byNode.get(bKey).push({ kind: "binder", target: oKey, pairIdx: idx + 1 });
+
+    if (!byNode.has(oKey)) byNode.set(oKey, []);
+    byNode.get(oKey).push({ kind: "occurrence", target: bKey, pairIdx: idx + 1 });
+  });
+  return { byNode, pairs };
 }
 
-/** Destaca na AST o menor nó que contém [s, e) e, com `scroll`, expande os ancestrais. */
-function highlightAstNodeAt(astRoot, s, e, { scroll = false } = {}) {
-  if (!astRoot) return;
-  for (const n of astRoot.querySelectorAll(".rv-ast-hover")) n.classList.remove("rv-ast-hover");
-  if (s === null || s === undefined) return;
-
-  let bestNode = null;
-  let bestLen = Infinity;
-  for (const label of astRoot.querySelectorAll(".rv-ast-node[data-start]")) {
-    const start = Number(label.dataset.start);
-    const end = Number(label.dataset.end);
-    if (start <= s && e <= end && end - start <= bestLen) {
-      bestLen = end - start;
-      bestNode = label;
-    }
-  }
-  if (!bestNode) return;
-
-  bestNode.classList.add("rv-ast-hover");
-  if (scroll) {
-    let parentLi = bestNode.closest("li");
-    while (parentLi) {
-      if (parentLi.classList.contains("rv-ast-collapsed")) {
-        parentLi.classList.remove("rv-ast-collapsed");
-        const toggle = parentLi.querySelector(":scope > .rv-ast-row > .rv-ast-toggle");
-        if (toggle) {
-          toggle.textContent = "▾";
-          toggle.setAttribute("aria-expanded", "true");
-        }
-      }
-      parentLi = parentLi.parentElement?.closest("li");
-    }
-    bestNode.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }
-}
-
-/**
- * O termo como texto colorido. `tokens` é `[[início, fim, classe], ...]` do
- * relatório (ou `null`: texto simples); `range` marca um trecho (o redex do
- * passo). Cada token vira `span.tk.tk-<classe>`; com `getAstRoot`, passar o
- * mouse num token destaca o menor nó da AST que o contém, e clicar o revela.
- */
-export function colorize(text, tokens, range = null, { cls = "rv-mark", getAstRoot = null } = {}) {
+/** Texto com destaque de redex/hover e classificação de tokens (parâmetro vs variável). */
+export function highlighted(text, range, cls = "rv-mark", tokens = null) {
   const chars = [...text];
-  let list = pieces(chars.length, tokens);
-  if (range) list = cut(cut(list, range.start), range.end);
+  const container = el("code", { class: "rv-term" });
 
-  const render = (p) => {
-    const str = chars.slice(p.s, p.e).join("");
-    if (!p.k) return document.createTextNode(str);
-    const node = el("span", { class: `tk tk-${p.k}` }, str);
-    node.dataset.s = String(p.s);
-    node.dataset.e = String(p.e);
-    if (getAstRoot) {
-      node.addEventListener("mouseenter", () => highlightAstNodeAt(getAstRoot(), p.s, p.e));
-      node.addEventListener("mouseleave", () => highlightAstNodeAt(getAstRoot(), null));
-      node.addEventListener("click", () => highlightAstNodeAt(getAstRoot(), p.s, p.e, { scroll: true }));
-      node.title = "Clique para localizar na AST";
+  const tokenAt = (idx) => {
+    if (!Array.isArray(tokens)) return null;
+    for (const tok of tokens) {
+      if (Array.isArray(tok) && tok.length >= 3) {
+        const [start, end, kind] = tok;
+        if (idx >= start && idx < end) return String(kind);
+      }
     }
-    return node;
+    return null;
   };
 
-  const code = el("code", { class: "rv-term" });
-  const inside = (p) => range && p.s >= range.start && p.e <= range.end;
-  const mark = range ? el("mark", { class: cls }) : null;
-  let placed = false;
-  for (const p of list) {
-    if (inside(p)) {
-      mark.append(render(p));
-      if (!placed) { code.append(mark); placed = true; }
-    } else code.append(render(p));
-  }
-  return code;
+  chars.forEach((ch, idx) => {
+    const inRedex = range && idx >= range.start && idx < range.end;
+    const tokKind = tokenAt(idx);
+    const classes = [inRedex ? cls : "rv-char"];
+    if (tokKind === "param" || tokKind === "binder") classes.push("rv-tok-param");
+    if (tokKind === "variable") classes.push("rv-tok-var");
+
+    const span = el("span", {
+      class: classes.join(" "),
+      "data-idx": String(idx),
+      ...(tokKind ? { "data-token": tokKind } : {}),
+    }, ch);
+    container.append(span);
+  });
+
+  return container;
 }
 
-/** Compatível com a versão sem cores. */
-export const highlighted = (text, range, opts) => colorize(text, null, range, opts);
+function setHoverSpan(termContainer, span) {
+  if (!termContainer) return;
+  for (const ch of termContainer.children) {
+    const idx = Number(ch.dataset.idx);
+    const active = span && idx >= span.start && idx < span.end;
+    ch.classList.toggle("rv-hover-span", Boolean(active));
+  }
+}
 
-/** Nó recursivo da AST com distinção operador/folha e contração de subárvores. */
-export function astTree(node, termContainer = null) {
-  const hasChildren = node.children && node.children.length > 0;
-  const kindCls = hasChildren ? "rv-ast-op" : "rv-ast-val";
+function highlightBindingPeer(astRoot, targetKey, active) {
+  if (!astRoot || !targetKey) return;
+  const peer = astRoot.querySelector(`[data-path="${CSS.escape(targetKey)}"]`);
+  if (peer) peer.classList.toggle("rv-binding-peer", active);
+}
 
+/** AST como lista aninhada com destaque bidirecional no texto e setas de binding. */
+export function astTree(node, termContainer = null, path = [], bindingMaps = null, astRootRef = { current: null }) {
+  const curPath = pathKey(path);
   const label = el("span", {
-    class: `rv-ast-node ${kindCls}${node.redex ? " rv-redex" : ""}`,
+    class: node.redex ? "rv-ast-node rv-redex" : "rv-ast-node",
+    "data-path": curPath,
   }, node.label);
 
   if (node.span) {
-    label.dataset.start = String(node.span.start);
-    label.dataset.end = String(node.span.end);
+    label.dataset.span = `${node.span.start}-${node.span.end}`;
     label.addEventListener("mouseenter", () => setHoverSpan(termContainer, node.span));
     label.addEventListener("mouseleave", () => setHoverSpan(termContainer, null));
   }
   if (node.redex) label.setAttribute("aria-label", `${node.label} (redex)`);
 
-  if (!hasChildren) {
-    return el("li", { class: "rv-ast-item rv-ast-leaf" },
-      el("span", { class: "rv-ast-row" }, label));
+  const links = bindingMaps?.byNode?.get(curPath);
+  if (links && links.length) {
+    label.classList.add("rv-has-binding");
+    const arrowBadges = links.map((lnk) => {
+      const symbol = lnk.kind === "binder" ? `↦ ${lnk.target}` : `↖ ${lnk.target}`;
+      const badge = el("button", {
+        type: "button",
+        class: `rv-arrow-btn rv-arrow-${lnk.kind}`,
+        title: lnk.kind === "binder"
+          ? `Ligador #${lnk.pairIdx} aponta para ocorrência em [${lnk.target}]`
+          : `Ocorrência #${lnk.pairIdx} liga ao binder em [${lnk.target}]`,
+        onclick: (e) => {
+          e.stopPropagation();
+          highlightBindingPeer(astRootRef.current, lnk.target, true);
+          setTimeout(() => highlightBindingPeer(astRootRef.current, lnk.target, false), 900);
+        },
+      }, symbol);
+      badge.addEventListener("mouseenter", () => highlightBindingPeer(astRootRef.current, lnk.target, true));
+      badge.addEventListener("mouseleave", () => highlightBindingPeer(astRootRef.current, lnk.target, false));
+      return badge;
+    });
+    label.append(" ", ...arrowBadges);
   }
 
-  const count = node.children.length;
-  const li = el("li", { class: "rv-ast-item rv-ast-branch" });
-  const badge = el("span", { class: "rv-ast-badge" }, `${count} ${count === 1 ? "ramo" : "ramos"}`);
-  const toggle = el("button", {
-    type: "button",
-    class: "rv-ast-toggle",
-    title: "Recolher ou expandir subárvore",
-    "aria-expanded": "true",
-  }, "▾");
-
-  const setCollapsed = (collapsed) => {
-    li.classList.toggle("rv-ast-collapsed", collapsed);
-    toggle.textContent = collapsed ? "▸" : "▾";
-    toggle.setAttribute("aria-expanded", String(!collapsed));
-  };
-
-  const toggleSubtree = (e) => {
-    e.stopPropagation();
-    setCollapsed(!li.classList.contains("rv-ast-collapsed"));
-  };
-
-  toggle.addEventListener("click", toggleSubtree);
-  label.addEventListener("dblclick", toggleSubtree);
-  badge.addEventListener("click", toggleSubtree);
-
-  const row = el("span", { class: "rv-ast-row" }, toggle, label, badge);
-  const childrenList = el("ul", {}, ...node.children.map((c) => astTree(c, termContainer)));
-
-  li.append(row, childrenList);
-  return li;
+  const children = node.children ?? [];
+  if (!children.length) return el("li", {}, label);
+  return el(
+    "li",
+    {},
+    label,
+    el("ul", {}, ...children.map((c, idx) => astTree(c, termContainer, [...path, idx], bindingMaps, astRootRef))),
+  );
 }
 
-/** Envolve a árvore AST em um painel com controles de expandir/recolher em lote. */
-function renderAstPanel(rootNode, termContainer) {
-  const treeUl = el("ul", { class: "rv-ast" }, astTree(rootNode, termContainer));
-  const hasBranches = rootNode.children && rootNode.children.length > 0;
-
-  if (!hasBranches) {
-    return { box: el("div", { class: "rv-ast-box" }, treeUl), treeUl };
-  }
-
-  const setAll = (collapsed, { skipRoot = false } = {}) => {
-    const branches = [...treeUl.querySelectorAll(".rv-ast-branch")];
-    branches.forEach((li, idx) => {
-      if (skipRoot && idx === 0) {
-        li.classList.remove("rv-ast-collapsed");
-        const t = li.querySelector(":scope > .rv-ast-row > .rv-ast-toggle");
-        if (t) { t.textContent = "▾"; t.setAttribute("aria-expanded", "true"); }
-        return;
-      }
-      li.classList.toggle("rv-ast-collapsed", collapsed);
-      const t = li.querySelector(":scope > .rv-ast-row > .rv-ast-toggle");
-      if (t) {
-        t.textContent = collapsed ? "▸" : "▾";
-        t.setAttribute("aria-expanded", String(!collapsed));
-      }
-    });
-  };
-
-  const toolbar = el("div", { class: "rv-ast-toolbar" },
-    el("span", {}, "Árvore Sintática (AST)"),
-    el("div", { class: "rv-ast-toolbar-actions" },
-      el("button", { type: "button", onclick: () => setAll(false) }, "Expandir tudo"),
-      el("button", { type: "button", onclick: () => setAll(true, { skipRoot: true }) }, "Recolher ramos"),
+function bindingsPanel(bindings) {
+  const { pairs } = buildBindingMaps(bindings);
+  if (!pairs.length) return null;
+  const items = pairs.map((p) =>
+    el(
+      "li",
+      { class: "rv-binding-item" },
+      el("span", { class: "rv-arrow-glyph" }, "↦"),
+      " ",
+      el("code", {}, `binder [${p.binder.join(", ")}]`),
+      " → ",
+      el("code", {}, `occ [${p.occurrence.join(", ")}]`),
     ),
   );
+  return el("details", { class: "rv-bindings", open: true },
+    el("summary", {}, `Setas de binding (${pairs.length})`),
+    el("ul", {}, ...items),
+  );
+}
 
-  return { box: el("div", { class: "rv-ast-box" }, toolbar, treeUl), treeUl };
+function notationSwitcher(report, onSwitchNotation) {
+  const famId = report?.family?.id;
+  if (!onSwitchNotation || (famId !== "lambda" && famId !== "nameless_terms")) return null;
+  const targetLang = famId === "lambda" ? "nameless_terms" : "lambda";
+  const label = famId === "lambda" ? "Ver em De Bruijn (nameless)" : "Ver com nomes (lambda)";
+  return el("button", {
+    type: "button",
+    class: "rv-notation-toggle",
+    onclick: () => onSwitchNotation(targetLang),
+  }, label);
+}
+
+function familyHeader(report, onSwitchNotation) {
+  const fam = report.family;
+  if (!fam || !fam.id) return null;
+  const parts = [`Família: ${fam.title ?? fam.id} (${fam.id})`];
+  if (Array.isArray(fam.axes) && fam.axes.length) {
+    parts.push(fam.axes.map((a) => `${a.axis}=${a.value}`).join(", "));
+  }
+  const switcher = notationSwitcher(report, onSwitchNotation);
+  return el("div", { class: "rv-family-meta" },
+    el("span", {}, parts.join(" · ")),
+    switcher ?? "",
+  );
 }
 
 function ruleLink(ruleName, onRuleClick) {
@@ -238,13 +212,13 @@ function ruleLink(ruleName, onRuleClick) {
 }
 
 function tree(node, onRuleClick) {
-  const premises = el("div", { class: "rv-premises" }, ...node.premises.map((p) => tree(p, onRuleClick)));
+  const premises = el("div", { class: "rv-premises" }, ...(node.premises ?? []).map((p) => tree(p, onRuleClick)));
   const line = el("div", { class: "rv-conclusion" });
   math(line, node.conclusion);
   line.append(" ", ruleLink(node.rule, onRuleClick));
 
   const box = el("div", { class: "rv-deriv" }, premises, line);
-  if (node.premises.length) {
+  if ((node.premises ?? []).length) {
     line.classList.add("rv-collapsible");
     line.title = "Clique para recolher ou expandir as premissas";
     line.addEventListener("click", () => {
@@ -259,10 +233,11 @@ function tree(node, onRuleClick) {
 // Small-step
 // -----------------------------------------------------------------------------
 
-function stepper(small, { onRuleClick, onIncreaseFuel } = {}) {
+function stepper(small, { onRuleClick, onIncreaseFuel, bindings, tokens } = {}) {
   let i = 0;
   const total = small.steps.length;
   const view = el("div", { class: "rv-stepper", tabindex: "0" });
+  const bMaps = buildBindingMaps(bindings);
 
   const go = (n) => { i = Math.max(0, Math.min(total, n)); draw(); };
   view.addEventListener("keydown", (e) => {
@@ -291,11 +266,9 @@ function stepper(small, { onRuleClick, onIncreaseFuel } = {}) {
       ),
     );
 
-    let astRootEl = null;
     const range = next ? (next.redex_span ?? next.focus) : null;
-    const tokens = i === 0 ? small.start_tokens : small.steps[i - 1].to_tokens;
-    const termCode = colorize(state.text, tokens, range, { getAstRoot: () => astRootEl });
-
+    const stepTokens = i === 0 ? (small.start_tokens ?? tokens) : tokens;
+    const termCode = highlighted(state.text, range, "rv-mark", stepTokens);
     view.append(el("div", { class: "rv-state-text" }, termCode));
     view.append(math(el("div", { class: "rv-state" }), state));
 
@@ -312,9 +285,10 @@ function stepper(small, { onRuleClick, onIncreaseFuel } = {}) {
         "próxima regra: ", ruleLink(next.rule, onRuleClick),
         next.redex ? el("span", { class: "rv-muted" }, ` (redex em ${next.redex.length ? "[" + next.redex.join(", ") + "]" : "raiz"})`) : ""));
       if (next.ast) {
-        const panel = renderAstPanel(next.ast, termCode);
-        astRootEl = panel.treeUl;
-        view.append(panel.box);
+        const ref = { current: null };
+        const ul = el("ul", { class: "rv-ast" }, astTree(next.ast, termCode, [], bMaps, ref));
+        ref.current = ul;
+        view.append(ul);
       }
     } else {
       const outcomeRow = el("div", { class: "rv-outcome" }, `resultado: ${small.outcome}`);
@@ -327,29 +301,30 @@ function stepper(small, { onRuleClick, onIncreaseFuel } = {}) {
       }
       view.append(outcomeRow);
     }
+
+    const panel = bindingsPanel(bindings);
+    if (panel) view.append(panel);
   }
   draw();
   return view;
 }
 
 // -----------------------------------------------------------------------------
-// Máquina
+// Máquina (blocos de pilha e quadros de ambiente)
 // -----------------------------------------------------------------------------
 
-function machineTable(m, { onRuleClick, onIncreaseFuel } = {}) {
-  const list = (items) => items.join(", ");
-  const row = (n, rule, instr, cfg, cls = "") => el("tr", { class: cls },
-    el("td", { class: "rv-num" }, n),
-    el("td", {}, rule === "início" ? rule : ruleLink(rule, onRuleClick)),
-    el("td", {}, el("code", {}, instr)),
-    el("td", {}, el("code", {}, `[${list(cfg.stack)}]`)),
-    el("td", {}, el("code", {}, `[${list(cfg.env)}]`)),
-    el("td", { class: "rv-num" }, String(cfg.frames)),
+function blockList(items, emptyLabel = "vazio") {
+  if (!Array.isArray(items) || !items.length) {
+    return el("span", { class: "rv-block-empty" }, emptyLabel);
+  }
+  return el("div", { class: "rv-block-row" },
+    ...items.map((item, idx) => el("span", {
+      class: idx === items.length - 1 ? "rv-block rv-block-top" : "rv-block",
+    }, String(item))),
   );
+}
 
-  const body = el("tbody", {}, row("", "início", m.start.next, m.start, "rv-start"));
-  m.rows.forEach((r, k) => body.append(row(String(k + 1), r.rule, r.instr, r.config)));
-
+function machineBlocks(m, { onRuleClick, onIncreaseFuel } = {}) {
   const summary = el("p", {}, `${m.outcome}, ${m.steps} passos, valor: `, el("code", {}, m.value ?? "—"));
   if (m.truncated && onIncreaseFuel) {
     summary.append(" ", el("button", {
@@ -359,14 +334,38 @@ function machineTable(m, { onRuleClick, onIncreaseFuel } = {}) {
     }, "+500 passos e reexecutar"));
   }
 
-  return el("div", {},
+  const renderStateCard = (stepNum, rule, instr, cfg, isStart = false) => {
+    const frames = Array.from({ length: Number(cfg.frames ?? 0) }, (_, fIdx) =>
+      el("span", { class: "rv-frame-chip" }, `quadro #${fIdx + 1}`),
+    );
+    return el("div", { class: isStart ? "rv-machine-card rv-start" : "rv-machine-card" },
+      el("div", { class: "rv-machine-card-head" },
+        el("span", { class: "rv-step-badge" }, isStart ? "início" : `#${stepNum}`),
+        rule === "início" ? el("span", {}, rule) : ruleLink(rule, onRuleClick),
+        el("code", { class: "rv-instr-pill" }, instr ?? "—"),
+        el("span", { class: "rv-frames-group" },
+          frames.length ? frames : el("span", { class: "rv-block-empty" }, "0 quadros"),
+        ),
+      ),
+      el("div", { class: "rv-machine-lanes" },
+        el("div", { class: "rv-lane" },
+          el("div", { class: "rv-lane-label" }, "Pilha (topo à direita)"),
+          blockList(cfg.stack, "pilha vazia"),
+        ),
+        el("div", { class: "rv-lane" },
+          el("div", { class: "rv-lane-label" }, "Ambiente (mais recente primeiro)"),
+          blockList(cfg.env, "ambiente vazio"),
+        ),
+      ),
+    );
+  };
+
+  const cards = [renderStateCard(0, "início", m.start.next, m.start, true)];
+  m.rows.forEach((r, k) => cards.push(renderStateCard(k + 1, r.rule, r.instr, r.config, false)));
+
+  return el("div", { class: "rv-machine-blocks" },
     summary,
-    el("div", { class: "rv-scroll" },
-      el("table", { class: "rv-machine" },
-        el("thead", {}, el("tr", {},
-          ...["#", "regra", "instrução", "pilha (topo à direita)", "ambiente (mais recente primeiro)", "quadros"]
-            .map((h) => el("th", {}, h)))),
-        body)),
+    el("div", { class: "rv-machine-stream" }, ...cards),
     m.truncated ? el("p", { class: "rv-muted" }, `… (mostrando os ${m.rows.length} primeiros passos de ${m.steps})`) : "",
   );
 }
@@ -376,7 +375,7 @@ function machineTable(m, { onRuleClick, onIncreaseFuel } = {}) {
 // -----------------------------------------------------------------------------
 
 const TABS = [
-  ["small", "Small-step", (r, ctx) => stepper(r.small, ctx)],
+  ["small", "Small-step", (r, ctx) => stepper(r.small, { ...ctx, bindings: r.bindings, tokens: r.tokens })],
   ["type", "Tipo", (r, ctx) => r.type.ok
     ? el("div", {}, math(el("div"), r.type.type), tree(r.type.tree, ctx.onRuleClick))
     : el("pre", { class: "rv-error" }, r.type.rendered ?? r.type.error)],
@@ -384,21 +383,19 @@ const TABS = [
     ? el("div", {}, math(el("div"), r.big.value), tree(r.big.tree, ctx.onRuleClick))
     : el("pre", { class: "rv-error" }, r.big.rendered ?? r.big.error)],
   ["machine", "Máquina", (r, ctx) => r.machine.ok
-    ? machineTable(r.machine, ctx)
+    ? machineBlocks(r.machine, ctx)
     : el("pre", { class: "rv-error" }, r.machine.rendered ?? r.machine.error)],
-  ["term", "Termo", (r) => {
-    let astRootEl = null;
-    const termCode = colorize(r.source, r.tokens, null, { getAstRoot: () => astRootEl });
-    let astPanelBox = "";
-    if (r.ast) {
-      const panel = renderAstPanel(r.ast, termCode);
-      astRootEl = panel.treeUl;
-      astPanelBox = panel.box;
-    }
+  ["term", "Termo / AST", (r) => {
+    const termCode = highlighted(r.term.text, null, "rv-mark", r.tokens);
+    const bMaps = buildBindingMaps(r.bindings);
+    const ref = { current: null };
+    const ul = r.ast ? el("ul", { class: "rv-ast" }, astTree(r.ast, termCode, [], bMaps, ref)) : "";
+    if (ul) ref.current = ul;
     return el("div", {},
       el("div", { class: "rv-state-text" }, termCode),
       math(el("div"), r.term),
-      astPanelBox,
+      ul,
+      bindingsPanel(r.bindings) ?? "",
     );
   }],
   ["program", "Programa", (r) => r.program.ok
@@ -416,7 +413,7 @@ function initialTab(report, wanted) {
   return has("small") ? "small" : "term";
 }
 
-export function renderReport(container, report, { tab, onRuleClick, onIncreaseFuel, rawElement } = {}) {
+export function renderReport(container, report, { tab, onRuleClick, onIncreaseFuel, onSwitchNotation, rawElement } = {}) {
   container.replaceChildren();
   if (!report.ok) {
     const d = report.diagnostic;
@@ -424,7 +421,10 @@ export function renderReport(container, report, { tab, onRuleClick, onIncreaseFu
     return;
   }
 
-  const ctx = { onRuleClick, onIncreaseFuel };
+  const famHdr = familyHeader(report, onSwitchNotation);
+  if (famHdr) container.append(famHdr);
+
+  const ctx = { onRuleClick, onIncreaseFuel, onSwitchNotation };
   const body = el("div", { class: "rv-tab-body" });
   const bar = el("div", { class: "rv-tabs", role: "tablist" });
 

@@ -5,6 +5,8 @@
 //! sua semântica estrutural e diz quais das outras semânticas ela tem:
 //! só o call-by-value tem semântica natural e compilação para a máquina.
 
+use crate::common::syntax::Syntax as TermSyntax;
+
 use std::marker::PhantomData;
 
 use crate::common::frontend::{parse_source, FrontendError};
@@ -163,6 +165,10 @@ const TERMS: Syntax = Syntax {
 };
 
 impl<S: Strategy> Language for Lambda<S> {
+    fn bindings(term: &Self::Term) -> Option<Vec<(Vec<usize>, Vec<usize>)>> {
+        Some(TermSyntax::bindings(term))
+    }
+
     fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
         super::spans::spans(source)
     }

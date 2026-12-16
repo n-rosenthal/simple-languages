@@ -127,7 +127,59 @@ pub trait Syntax: Sized + Clone {
     fn alpha_eq(&self, other: &Self) -> bool {
         alpha_eq_in(self, other, &mut Vec::new(), &mut Vec::new())
     }
+
+    /// Extrai todos os pares `(caminho_do_binder, caminho_da_ocorrencia)` respeitando
+    /// sombreamento léxico e os índices de escopo declarados em `binder()`.
+    fn bindings(&self) -> Vec<(Vec<usize>, Vec<usize>)> {
+        use std::collections::HashMap;
+
+        fn go<T: Syntax + ?Sized>(
+            node: &T,
+            path: &mut Vec<usize>,
+            active: &mut HashMap<String, Vec<Vec<usize>>>,
+            out: &mut Vec<(Vec<usize>, Vec<usize>)>,
+        ) {
+            if let Some(name) = node.as_var() {
+                if let Some(binder_path) = active.get(name).and_then(|stack| stack.last()) {
+                    out.push((binder_path.clone(), path.clone()));
+                }
+                return;
+            }
+
+            let binder = node.binder();
+            let binder_path = path.clone();
+
+            for (i, child) in node.children().into_iter().enumerate() {
+                let enters_scope = binder
+                    .as_ref()
+                    .is_some_and(|b| b.scope.contains(&i));
+                if enters_scope {
+                    let b_name = binder.as_ref().expect("checked Some").name.to_string();
+                    active.entry(b_name).or_default().push(binder_path.clone());
+                }
+
+                path.push(i);
+                go(child, path, active, out);
+                path.pop();
+
+                if enters_scope {
+                    let b_name = binder.as_ref().expect("checked Some").name.to_string();
+                    if let Some(stack) = active.get_mut(&b_name) {
+                        stack.pop();
+                        if stack.is_empty() {
+                            active.remove(&b_name);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut out = Vec::new();
+        go(self, &mut Vec::new(), &mut HashMap::new(), &mut out);
+        out
+    }
 }
+
 
 fn alpha_eq_in<T: Syntax>(a: &T, b: &T, env_a: &mut Vec<String>, env_b: &mut Vec<String>) -> bool {
     match (a.as_var(), b.as_var()) {

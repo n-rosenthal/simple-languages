@@ -24,6 +24,33 @@ pub enum BinaryOp {
 }
 
 impl BinaryOp {
+    pub const fn precedence(self) -> u8 {
+        match self {
+            Self::Or => 1,
+            Self::And => 2,
+            Self::Equal => 3,
+            Self::LessThan => 4,
+            Self::Add | Self::Sub => 5,
+            Self::Mul => 6,
+        }
+    }
+
+    pub const fn assoc(self) -> crate::common::frontend::Assoc {
+        crate::common::frontend::Assoc::Left
+    }
+
+    pub const fn latex_str(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => r"\times",
+            Self::LessThan => "<",
+            Self::Equal => "=",
+            Self::And => r"\wedge",
+            Self::Or => r"\vee",
+        }
+    }
+
     /// Todos os operadores, na ordem em que aparecem na gramática.
     pub const ALL: [BinaryOp; 7] = [
         Self::Add,

@@ -216,6 +216,20 @@ fn family_json<L: Language>() -> Json {
     ])
 }
 
+
+fn path_json(path: &[usize]) -> Json {
+    Json::array(path.iter().map(|&idx| Json::number(idx)))
+}
+
+fn bindings_json(pairs: &[(Vec<usize>, Vec<usize>)]) -> Json {
+    Json::array(pairs.iter().map(|(binder, occurrence)| {
+        Json::object([
+            ("binder", path_json(binder)),
+            ("occurrence", path_json(occurrence)),
+        ])
+    }))
+}
+
 pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
     let caps = capabilities::<L>();
     let mut fields: Vec<(&str, Json)> = vec![
@@ -241,6 +255,9 @@ pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
             return Json::object(fields).into_string();
         }
     };
+    if let Some(pairs) = L::bindings(&term) {
+        fields.push(("bindings", bindings_json(&pairs)));
+    }
     fields.push(("ok", Json::bool(true)));
     fields.push(("term", math(&term)));
     fields.push(("tokens", tokens_json(L::highlights(source))));

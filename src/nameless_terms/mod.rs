@@ -69,3 +69,5 @@ pub use small_step::{
 };
 
 pub use terms::Term;
+pub mod convert;
+pub use convert::{to_named, to_nameless, ConversionError};
