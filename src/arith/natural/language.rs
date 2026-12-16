@@ -94,11 +94,10 @@ impl<V: Variant> Language for Family<V> {
         Some(term.outline())
     }
 
-    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
-        super::spans::highlights(source, V::EXTENDED)
-    }
-
     const NAME: &'static str = V::NAME;
+    const FAMILY: &'static str = "arith";
+    const FAMILY_TITLE: &'static str = "Arithmetic and Booleans";
+    const AXES: &'static [crate::common::language::AxisValue] = V::AXES;
     const DESCRIPTION: &'static str = V::DESCRIPTION;
 
     type Term = Term;

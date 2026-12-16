@@ -8,6 +8,7 @@
 //! Os erros são `String`s já formatadas, com o nome do estágio
 //! (`syntax error: ...`, `type error: ...`).
 
+use crate::common::language::AxisValue;
 use std::marker::PhantomData;
 use std::str::FromStr;
 
@@ -368,6 +369,15 @@ fn full<L: Language>(term: &L::Term, options: &Options) -> Vec<Block> {
 /// Uma linguagem com os tipos apagados.
 pub trait Runner {
     fn name(&self) -> &'static str;
+    fn family(&self) -> &'static str {
+        self.name()
+    }
+    fn family_title(&self) -> &'static str {
+        self.family()
+    }
+    fn axes(&self) -> &'static [AxisValue] {
+        &[]
+    }
     fn run(&self, command: Command, source: &str) -> Result<String, String>;
     /// O relatório estruturado em JSON (ver `common::report`).
     fn report(&self, source: &str) -> String;
@@ -390,6 +400,18 @@ impl<L> Default for Dispatch<L> {
 impl<L: Language> Runner for Dispatch<L> {
     fn name(&self) -> &'static str {
         L::NAME
+    }
+
+    fn family(&self) -> &'static str {
+        L::FAMILY
+    }
+
+    fn family_title(&self) -> &'static str {
+        L::FAMILY_TITLE
+    }
+
+    fn axes(&self) -> &'static [AxisValue] {
+        L::AXES
     }
 
     fn run(&self, command: Command, source: &str) -> Result<String, String> {

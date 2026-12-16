@@ -17,15 +17,18 @@ use simple_languages::common::interpreter::{Interpreter, ReplyKind};
 use simple_languages::registry;
 
 fn usage() -> String {
-    let languages = registry::names();
     let commands: Vec<_> = Command::ALL.iter().map(|c| c.name()).collect();
+    let families: Vec<String> = registry::families()
+        .into_iter()
+        .map(|f| format!("    {:<8} {}", format!("{}:", f.id), f.variants.join(", ")))
+        .collect();
 
     format!(
         "usage: tapl <language> [<command> [term]]\n\
-         \x20 languages: {}\n\
+         \x20 families:\n{}\n\
          \x20 commands:  {}\n\
          \x20 without a command, starts a REPL (`:<command>` switches, `:q` quits)\n",
-        languages.join(", "),
+        families.join("\n"),
         commands.join(", "),
     )
 }

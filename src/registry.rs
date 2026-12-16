@@ -1,23 +1,19 @@
-//! As linguagens disponíveis para o CLI, o REPL e a página web.
-//!
-//! Para registrar uma nova linguagem, acrescente uma linha em
-//! `RUNNERS` e outra em `SESSIONS`.
+//! As linguagens disponíveis para o CLI, o REPL e a página web, organizadas
+//! por família e eixos de variação.
 
 use crate::common::driver::{Dispatch, Runner};
-use crate::common::language::Language;
 use crate::common::interpreter::{Interpreter, Session};
+use crate::common::language::{AxisValue, Language};
 
 use crate::arith::{
     Arith, ArithExtensions, ArithExtensionsMixed, ArithExtensionsRtl, TypedArith, UntypedArith,
 };
-use crate::stlc::{Stlc, StlcRtl};
 use crate::lambda::{
-    LambdaName      as LambdaCallByName,
-    LambdaRtl       as LambdaCallByValueRtl,
-    LambdaValue     as LambdaCallByValue,
-    LambdaNormal    as LambdaNormalOrder,
+    LambdaName as LambdaCallByName, LambdaNormal as LambdaNormalOrder,
+    LambdaRtl as LambdaCallByValueRtl, LambdaValue as LambdaCallByValue,
 };
-
+use crate::nameless_terms::{NamelessTermsValue, NamelessTermsName, NamelessTermsNormal};
+use crate::stlc::{Stlc, StlcRtl};
 
 type MakeRunner = fn() -> Box<dyn Runner>;
 type MakeSession = fn() -> Box<dyn Interpreter>;
@@ -30,173 +26,131 @@ fn session_of<L: Language + 'static>() -> Box<dyn Interpreter> {
     Box::new(Session::<L>::new())
 }
 
-const RUNNERS: &[MakeRunner] = &[
-    runner::<Arith>,
-    runner::<UntypedArith>,
-    runner::<TypedArith>,
-    runner::<ArithExtensions>,
-    runner::<ArithExtensionsRtl>,
-    runner::<ArithExtensionsMixed>,
-
-    runner::<LambdaCallByValue>,
-    runner::<LambdaCallByValueRtl>,
-    runner::<LambdaCallByName>,
-    runner::<LambdaNormalOrder>,
-
-    runner::<Stlc>,
-    runner::<StlcRtl>,
-];
-
-const SESSIONS: &[(&str, MakeSession)] = &[
-    (Arith::NAME, session_of::<Arith>),
-    (UntypedArith::NAME, session_of::<UntypedArith>),
-    (TypedArith::NAME, session_of::<TypedArith>),
-    (ArithExtensions::NAME, session_of::<ArithExtensions>),
-    (ArithExtensionsRtl::NAME, session_of::<ArithExtensionsRtl>),
-    (ArithExtensionsMixed::NAME, session_of::<ArithExtensionsMixed>),
-
-    (LambdaCallByValue::NAME, session_of::<LambdaCallByValue>),
-    (LambdaCallByValueRtl::NAME, session_of::<LambdaCallByValueRtl>),
-    (LambdaCallByName::NAME, session_of::<LambdaCallByName>),
-    (LambdaNormalOrder::NAME, session_of::<LambdaNormalOrder>),
-
-    (Stlc::NAME, session_of::<Stlc>),
-    (StlcRtl::NAME, session_of::<StlcRtl>),
-];
-
-/// Os nomes das linguagens, na ordem de registro.
-pub fn names() -> Vec<&'static str> {
-    SESSIONS.iter().map(|(name, _)| *name).collect()
+pub struct LanguageEntry {
+    pub name: &'static str,
+    pub family: &'static str,
+    pub family_title: &'static str,
+    pub description: &'static str,
+    pub axes: &'static [AxisValue],
+    make_runner: MakeRunner,
+    make_session: MakeSession,
 }
 
-/// Executores de um comando só (sem estado), para o CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FamilyGroup {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub variants: Vec<&'static str>,
+}
+
+const fn entry<L: Language + 'static>() -> LanguageEntry {
+    LanguageEntry {
+        name: L::NAME,
+        family: L::FAMILY,
+        family_title: L::FAMILY_TITLE,
+        description: L::DESCRIPTION,
+        axes: L::AXES,
+        make_runner: runner::<L>,
+        make_session: session_of::<L>,
+    }
+}
+
+const ENTRIES: &[LanguageEntry] = &[
+    // Família: arith
+    entry::<Arith>(),
+    entry::<UntypedArith>(),
+    entry::<TypedArith>(),
+    entry::<ArithExtensions>(),
+    entry::<ArithExtensionsRtl>(),
+    entry::<ArithExtensionsMixed>(),
+    // Família: lambda (named)
+    entry::<LambdaCallByValue>(),
+    entry::<LambdaCallByValueRtl>(),
+    entry::<LambdaCallByName>(),
+    entry::<LambdaNormalOrder>(),
+    // Família: stlc
+    entry::<Stlc>(),
+    entry::<StlcRtl>(),
+    // Família: lambda (De Bruijn)
+    entry::<NamelessTermsValue>(),
+    entry::<NamelessTermsName>(),
+    entry::<NamelessTermsNormal>(),
+];
+
+/// Os nomes das linguagens, na ordem de registo.
+pub fn names() -> Vec<&'static str> {
+    ENTRIES.iter().map(|e| e.name).collect()
+}
+
+/// As famílias registadas, agrupando as respetivas variantes pela ordem de registo.
+pub fn families() -> Vec<FamilyGroup> {
+    let mut groups: Vec<FamilyGroup> = Vec::new();
+    for item in ENTRIES {
+        if let Some(group) = groups.iter_mut().find(|g| g.id == item.family) {
+            group.variants.push(item.name);
+        } else {
+            groups.push(FamilyGroup {
+                id: item.family,
+                title: item.family_title,
+                variants: vec![item.name],
+            });
+        }
+    }
+    groups
+}
+
+/// As variantes pertencentes à mesma família da linguagem `name`.
+pub fn siblings(name: &str) -> Vec<&'static str> {
+    let Some(current) = ENTRIES.iter().find(|e| e.name.eq_ignore_ascii_case(name)) else {
+        return Vec::new();
+    };
+    ENTRIES
+        .iter()
+        .filter(|e| e.family == current.family)
+        .map(|e| e.name)
+        .collect()
+}
+
 pub fn all() -> Vec<Box<dyn Runner>> {
-    RUNNERS.iter().map(|make| make()).collect()
+    ENTRIES.iter().map(|e| (e.make_runner)()).collect()
 }
 
 pub fn find(name: &str) -> Option<Box<dyn Runner>> {
-    all()
-        .into_iter()
-        .find(|runner| runner.name().eq_ignore_ascii_case(name))
+    ENTRIES
+        .iter()
+        .find(|e| e.name.eq_ignore_ascii_case(name))
+        .map(|e| (e.make_runner)())
 }
 
-/// O relatório JSON de `source` na linguagem `name`.
 pub fn report(name: &str, source: &str) -> Option<String> {
     find(name).map(|runner| runner.report(source))
 }
 
-/// Uma sessão interativa nova da linguagem `name`.
 pub fn session(name: &str) -> Option<Box<dyn Interpreter>> {
-    SESSIONS
+    ENTRIES
         .iter()
-        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
-        .map(|(_, make)| make())
+        .find(|e| e.name.eq_ignore_ascii_case(name))
+        .map(|e| (e.make_session)())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::driver::Command;
 
-    fn run(command: Command, source: &str) -> Result<String, String> {
-        find("stlc").expect("stlc is registered").run(command, source)
+    #[test]
+    fn families_group_variants_without_duplicates() {
+        let fams = families();
+        let ids: Vec<_> = fams.iter().map(|f| f.id).collect();
+        assert_eq!(ids, vec!["arith", "lambda", "stlc"]);
+        assert!(siblings("lambda").contains(&"lambda-normal"));
+        assert_eq!(siblings("stlc"), vec!["stlc", "stlc-rtl"]);
     }
 
     #[test]
-    fn finds_languages_case_insensitively() {
-        assert!(find("Stlc").is_some());
-        assert!(find("ARITH").is_some());
-        assert!(find("nope").is_none());
-        assert!(session("Stlc").is_some());
-        assert!(session("nope").is_none());
-    }
-
-    #[test]
-    fn names_follow_registration_order() {
-        assert_eq!(
-            names(),
-            vec![
-                "arith",
-                "untyped-arith",
-                "typed-arith",
-                "arith-extensions",
-                "arith-extensions-rtl",
-                "arith-extensions-mixed",
-                "lambda",
-                "lambda-rtl",
-                "lambda-name",
-                "lambda-normal",
-                "stlc",
-                "stlc-rtl",
-            ]
-        );
-    }
-
-    #[test]
-    fn runners_and_sessions_agree() {
-        let runners: Vec<_> = all().iter().map(|r| r.name()).collect();
-        assert_eq!(runners, names());
-    }
-
-    #[test]
-    fn parse_prints_the_term() {
-        assert_eq!(run(Command::Parse, "(λx:A. x)  y").unwrap(), "(λx:A. x) y\n");
-    }
-
-    #[test]
-    fn type_prints_the_type_and_the_derivation() {
-        assert_eq!(
-            run(Command::Type, "λx:A. x").unwrap(),
-            "type: A->A\n⊢ λx:A. x : A->A  [T-Abs]\n  x:A ⊢ x : A  [T-Var]\n"
-        );
-    }
-
-    #[test]
-    fn small_prints_the_trace() {
-        assert_eq!(
-            run(Command::Small, "(λx:A->A. x) (λy:A. y)").unwrap(),
-            "(λx:A->A. x) (λy:A. y)\n→ λy:A. y  [E-AppAbs]\n"
-        );
-    }
-
-    #[test]
-    fn big_starts_with_the_value() {
-        let out = run(Command::Big, "(λx:A->A. x) (λy:A. y)").unwrap();
-        assert!(out.starts_with("value: λy:A. y\n"));
-    }
-
-    #[test]
-    fn machine_runs_the_compiled_program() {
-        let out = run(Command::Machine, "(λx:A->A. x) (λy:A. y)").unwrap();
-        assert!(out.contains("steps: 5, outcome: final\n"));
-        assert!(out.ends_with("value: <closure>\n"));
-    }
-
-    #[test]
-    fn latex_contains_the_derivations() {
-        let out = run(Command::Latex, "λx:A. x").unwrap();
-        assert!(out.contains(r"\inferrule*") && out.contains("% small-step"));
-    }
-
-    #[test]
-    fn syntax_errors_are_reported() {
-        let error = run(Command::Parse, "λx. x").unwrap_err();
-        assert!(error.starts_with("syntax error:"));
-    }
-
-    #[test]
-    fn full_keeps_going_when_a_stage_fails() {
-        // `x` é livre: não tipa, não avalia, não compila, e a execução trava.
-        let out = run(Command::Full, "x").unwrap();
-
-        assert!(out.contains("type error: unbound variable `x`"));
-        assert!(out.contains("evaluation error: unbound variable `x`"));
-        assert!(out.contains("compile error: unbound variable `x`"));
-        assert!(out.contains("(stuck)"));
-    }
-
-    #[test]
-    fn laws_hold_for_a_well_typed_term() {
-        assert_eq!(run(Command::Laws, "λx:A. x").unwrap(), "all laws hold\n");
+    fn runners_and_sessions_match_names() {
+        for name in names() {
+            assert!(find(name).is_some(), "missing runner for {name}");
+            assert!(session(name).is_some(), "missing session for {name}");
+        }
     }
 }

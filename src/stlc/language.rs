@@ -24,6 +24,7 @@ pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
 /// A ordem de avaliação de uma aplicação: o nome da linguagem e a semântica
 /// estrutural (as regras `E-App1`/`E-App2` mudam de premissas com a ordem).
 pub trait Flavor: OrderPolicy<Construct> {
+    const AXES: &'static [crate::common::language::AxisValue];
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
     type Small: Step<State = Term>;
@@ -31,6 +32,10 @@ pub trait Flavor: OrderPolicy<Construct> {
 
 impl Flavor for LeftToRight {
     const NAME: &'static str = "stlc";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "named"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "simply typed lambda calculus with Bool, call-by-value (TAPL chs. 9-10); type λ or a backslash";
     type Small = StlcSmallStepBy<LeftToRight>;
@@ -38,6 +43,10 @@ impl Flavor for LeftToRight {
 
 impl Flavor for RightToLeft {
     const NAME: &'static str = "stlc-rtl";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "named"),
+        crate::common::language::AxisValue::new("order", "right-to-left"),
+    ];
     const DESCRIPTION: &'static str =
         "simply typed lambda calculus with Bool, call-by-value, argument evaluated before the function";
     type Small = StlcSmallStepBy<RightToLeft>;
@@ -100,6 +109,9 @@ const SYNTAX: &[Syntax] = &[
 
 impl<O: Flavor> Language for StlcBy<O> {
     const NAME: &'static str = O::NAME;
+    const FAMILY: &'static str = "stlc";
+    const FAMILY_TITLE: &'static str = "Simply Typed Lambda Calculus";
+    const AXES: &'static [crate::common::language::AxisValue] = O::AXES;
     const DESCRIPTION: &'static str = O::DESCRIPTION;
     const SUPPORTS_DEFINITIONS: bool = true;
 

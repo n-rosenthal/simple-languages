@@ -30,21 +30,6 @@ fn primary(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
     }
 }
 
-/// Os trechos de `source` com o seu papel, para colorir o texto.
-pub fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
-    use super::lexer::ArithLexer;
-    use super::ArithScanner;
-    use crate::common::outline::TokenClass as C;
-    crate::common::outline::highlights_of::<ArithScanner, ArithLexer, T>(source, |tokens, i| {
-        match tokens[i].kind {
-            T::Integer | T::Boolean => C::Literal,
-            T::If | T::Then | T::Else => C::Keyword,
-            T::LeftParen | T::RightParen => C::Punct,
-            T::Plus | T::Minus | T::Star | T::LessThan | T::Equal | T::And | T::Or => C::Operator,
-        }
-    })
-}
-
 pub fn spans(source: &str) -> Option<SpanTree> {
     use super::lexer::ArithLexer;
     use super::ArithScanner;

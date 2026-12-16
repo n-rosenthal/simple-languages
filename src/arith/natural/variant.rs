@@ -29,6 +29,7 @@ use super::typing::TypedArithTyping;
 use super::types::Type;
 
 pub trait Variant: Sized + 'static {
+    const AXES: &'static [crate::common::language::AxisValue];
     /// O nome da linguagem no CLI.
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
@@ -109,6 +110,12 @@ const EXTENDED_EXAMPLES: &[Example] = &[
 
 impl Variant for Plain {
     const NAME: &'static str = "untyped-arith";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "untyped"),
+        crate::common::language::AxisValue::new("extensions", "none"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped booleans and naturals (TAPL ch. 3): true, false, if, 0, succ, pred, iszero; a numeral n is sugar for succ^n 0";
     const EXTENDED: bool = false;
@@ -125,6 +132,12 @@ impl Variant for Plain {
 
 impl Variant for Typed {
     const NAME: &'static str = "typed-arith";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "none"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "typed booleans and naturals (TAPL chs. 3 and 8): true, false, if, 0, succ, pred, iszero; a numeral n is sugar for succ^n 0";
     const EXTENDED: bool = false;
@@ -141,6 +154,12 @@ impl Variant for Typed {
 
 impl Variant for Extended<LeftToRight, LeftToRight> {
     const NAME: &'static str = "arith-extensions";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "full"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; operands are evaluated and type-checked left to right";
     const EXTENDED: bool = true;
@@ -157,6 +176,12 @@ impl Variant for Extended<LeftToRight, LeftToRight> {
 
 impl Variant for Extended<RightToLeft, RightToLeft> {
     const NAME: &'static str = "arith-extensions-rtl";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "full"),
+        crate::common::language::AxisValue::new("order", "right-to-left"),
+    ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; operands are evaluated and type-checked right to left";
     const EXTENDED: bool = true;
@@ -173,6 +198,12 @@ impl Variant for Extended<RightToLeft, RightToLeft> {
 
 impl Variant for Extended<Mixed, Mixed> {
     const NAME: &'static str = "arith-extensions-mixed";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "full"),
+        crate::common::language::AxisValue::new("order", "mixed"),
+    ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; one order per operator: + and * right to left, the rest left to right; if is checked branches first";
     const EXTENDED: bool = true;

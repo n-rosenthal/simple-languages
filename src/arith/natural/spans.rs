@@ -59,24 +59,6 @@ fn atom(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
     }
 }
 
-/// Os trechos de `source` com o seu papel, para colorir o texto.
-pub fn highlights(source: &str, extended: bool) -> Option<Vec<crate::common::outline::Highlight>> {
-    use super::lexer::{ExtendedLexer, TypedArithLexer};
-    use super::TypedArithScanner;
-    use crate::common::outline::{highlights_of, TokenClass as C};
-    let class = |tokens: &[crate::common::frontend::Token<T>], i: usize| match tokens[i].kind {
-        T::Integer | T::True | T::False => C::Literal,
-        T::If | T::Then | T::Else | T::Succ | T::Pred | T::IsZero | T::Not => C::Keyword,
-        T::LParen | T::RParen => C::Punct,
-        T::Plus | T::Minus | T::Star | T::Less | T::EqEq | T::AndAnd | T::OrOr => C::Operator,
-    };
-    if extended {
-        highlights_of::<TypedArithScanner, ExtendedLexer, T>(source, class)
-    } else {
-        highlights_of::<TypedArithScanner, TypedArithLexer, T>(source, class)
-    }
-}
-
 /// As posições dos subtermos de `source`, com ou sem as extensões.
 pub fn spans(source: &str, extended: bool) -> Option<SpanTree> {
     use super::lexer::{ExtendedLexer, TypedArithLexer};

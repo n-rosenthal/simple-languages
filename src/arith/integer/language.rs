@@ -63,11 +63,15 @@ impl Language for Arith {
         Some(term.outline())
     }
 
-    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
-        super::spans::highlights(source)
-    }
-
     const NAME: &'static str = "arith";
+    const FAMILY: &'static str = "arith";
+    const FAMILY_TITLE: &'static str = "Arithmetic and Booleans";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "integer-64"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "core"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "integers, booleans, + - * < == && ||, if/then/else (TAPL chs. 3 and 8)";
 

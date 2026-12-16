@@ -202,10 +202,25 @@ fn syntax_diagnostic<L: Language>(source: &str, error: &L::SyntaxError) -> Json 
 }
 
 /// O relatório completo de `source` em JSON (ver o formato no topo do módulo).
+fn family_json<L: Language>() -> Json {
+    let axes = L::AXES.iter().map(|a| {
+        Json::object([
+            ("axis", Json::string(a.axis)),
+            ("value", Json::string(a.value)),
+        ])
+    });
+    Json::object([
+        ("id", Json::string(L::FAMILY)),
+        ("title", Json::string(L::FAMILY_TITLE)),
+        ("axes", Json::array(axes)),
+    ])
+}
+
 pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
     let caps = capabilities::<L>();
     let mut fields: Vec<(&str, Json)> = vec![
         ("language", Json::string(L::NAME)),
+        ("family", family_json::<L>()),
         ("source", Json::string(source)),
         (
             "capabilities",

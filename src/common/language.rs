@@ -56,9 +56,32 @@ pub struct Syntax {
     pub productions: &'static [&'static str],
 }
 
+/// Coordenada de uma variante num eixo de variação da família
+/// (ex.: `domain = "natural"`, `strategy = "call-by-value"`, `order = "rtl"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AxisValue {
+    pub axis: &'static str,
+    pub value: &'static str,
+}
+
+impl AxisValue {
+    pub const fn new(axis: &'static str, value: &'static str) -> Self {
+        Self { axis, value }
+    }
+}
+
 pub trait Language {
     /// Nome usado no CLI (`tapl lambda ...`).
     const NAME: &'static str;
+
+    /// Identificador da família a que a linguagem pertence (ex.: `"arith"`, `"lambda"`, `"stlc"`).
+    const FAMILY: &'static str = Self::NAME;
+
+    /// Título legível da família para o CLI e a interface web.
+    const FAMILY_TITLE: &'static str = Self::NAME;
+
+    /// Coordenadas desta variante nos eixos ortogonais da família.
+    const AXES: &'static [AxisValue] = &[];
 
     /// Uma linha descrevendo a linguagem.
     const DESCRIPTION: &'static str = "";

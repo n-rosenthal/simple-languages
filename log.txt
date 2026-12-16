@@ -1,33 +1,3 @@
-===== Makefile =====
-# Documentação literária de `arith`: org/arith.org é a fonte de src/arith/.
-#
-#   make tangle   org/arith.org -> src/arith/**.rs   (sobrescreve; faça commit antes)
-#   make check    tangle e falha se o código em src/arith/ mudou (git diff)
-#   make test     cargo test
-#   make html     exporta org/arith.org para org/arith.html
-#   make wasm     recompila o front-end WebAssembly, sem subir o servidor
-
-EMACS ?= emacs
-ORG   := org/arith.org
-
-.PHONY: tangle check test html wasm
-
-tangle:
-	$(EMACS) --batch -l org --eval '(org-babel-tangle-file "$(ORG)")'
-
-check: tangle
-	git diff --exit-code -- src/arith
-
-test:
-	cargo test
-
-html:
-	$(EMACS) --batch -l org --eval '(setq org-confirm-babel-evaluate nil)' \
-	  --eval '(with-current-buffer (find-file-noselect "$(ORG)") (org-html-export-to-html))'
-
-wasm:
-	SERVE=0 web/build_and_serve.sh
-
 ===== org/arith.org =====
 #+TITLE: arith: booleanos e números (TAPL, caps. 3 e 8)
 #+LANGUAGE: pt-br
@@ -2240,6 +2210,14 @@ impl Language for Arith {
     }
 
     const NAME: &'static str = "arith";
+    const FAMILY: &'static str = "arith";
+    const FAMILY_TITLE: &'static str = "Arithmetic and Booleans";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "integer-64"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "core"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "integers, booleans, + - * < == && ||, if/then/else (TAPL chs. 3 and 8)";
 
@@ -3044,6 +3022,7 @@ use super::typing::TypedArithTyping;
 use super::types::Type;
 
 pub trait Variant: Sized + 'static {
+    const AXES: &'static [crate::common::language::AxisValue];
     /// O nome da linguagem no CLI.
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
@@ -3132,6 +3111,12 @@ As cinco variantes. Cada uma é um tipo marcador e um =impl Variant=.
 #+begin_src rust :tangle ../src/arith/natural/variant.rs :padline yes
 impl Variant for Plain {
     const NAME: &'static str = "untyped-arith";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "untyped"),
+        crate::common::language::AxisValue::new("extensions", "none"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped booleans and naturals (TAPL ch. 3): true, false, if, 0, succ, pred, iszero; a numeral n is sugar for succ^n 0";
     const EXTENDED: bool = false;
@@ -3148,6 +3133,12 @@ impl Variant for Plain {
 
 impl Variant for Typed {
     const NAME: &'static str = "typed-arith";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "none"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "typed booleans and naturals (TAPL chs. 3 and 8): true, false, if, 0, succ, pred, iszero; a numeral n is sugar for succ^n 0";
     const EXTENDED: bool = false;
@@ -3164,6 +3155,12 @@ impl Variant for Typed {
 
 impl Variant for Extended<LeftToRight, LeftToRight> {
     const NAME: &'static str = "arith-extensions";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "full"),
+        crate::common::language::AxisValue::new("order", "left-to-right"),
+    ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; operands are evaluated and type-checked left to right";
     const EXTENDED: bool = true;
@@ -3180,6 +3177,12 @@ impl Variant for Extended<LeftToRight, LeftToRight> {
 
 impl Variant for Extended<RightToLeft, RightToLeft> {
     const NAME: &'static str = "arith-extensions-rtl";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "full"),
+        crate::common::language::AxisValue::new("order", "right-to-left"),
+    ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; operands are evaluated and type-checked right to left";
     const EXTENDED: bool = true;
@@ -3196,6 +3199,12 @@ impl Variant for Extended<RightToLeft, RightToLeft> {
 
 impl Variant for Extended<Mixed, Mixed> {
     const NAME: &'static str = "arith-extensions-mixed";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("domain", "natural"),
+        crate::common::language::AxisValue::new("typing", "typed"),
+        crate::common::language::AxisValue::new("extensions", "full"),
+        crate::common::language::AxisValue::new("order", "mixed"),
+    ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; one order per operator: + and * right to left, the rest left to right; if is checked branches first";
     const EXTENDED: bool = true;
@@ -4378,6 +4387,9 @@ impl<V: Variant> Language for Family<V> {
     }
 
     const NAME: &'static str = V::NAME;
+    const FAMILY: &'static str = "arith";
+    const FAMILY_TITLE: &'static str = "Arithmetic and Booleans";
+    const AXES: &'static [crate::common::language::AxisValue] = V::AXES;
     const DESCRIPTION: &'static str = V::DESCRIPTION;
 
     type Term = Term;
@@ -4438,1770 +4450,1120 @@ seu =:tangle= (relativo a =org/=); blocos do mesmo arquivo são concatenados na
 ordem em que aparecem; =:padline no= impede linhas em branco extras entre
 eles, e =:comments no= impede comentários de ligação no Rust.
 
-===== src/lib.rs =====
-//! Implementações das linguagens de *Types and Programming Languages* (TAPL).
-//  
-pub mod common;
-pub mod registry;
+===== src/common/mod.rs =====
+//! O backbone compartilhado por todas as linguagens.
 
-//  arithmetic expressions
-pub mod arith;
+pub mod frontend;
+pub mod semantics;
+pub mod machine;
 
-//  lambda calculus
-pub mod lambda;
+pub mod source;
+pub mod diagnostic;
+pub mod latex;
+pub mod context;
+pub mod store;
+pub mod language;
+pub mod driver;
+pub mod interpreter;
+pub mod document;
+pub mod outline;
+pub mod report;
+pub mod syntax;
 
-//  nameless terms (De Bruijn indices)
-pub mod nameless_terms;
-
-//  simply typed lambda calculus
-pub mod stlc;
-
-
-===== src/registry.rs =====
-//! As linguagens disponíveis para o CLI, o REPL e a página web.
+pub use context::Context;
+pub use diagnostic::{Diagnostic, Position};
+pub use document::Block;
+pub use latex::ToLatex;
+pub use source::{Lexer, Parser, Scanner, SourceLine, Span};
+pub use store::{Dangling, Location, Store, StoreTyping};
+===== src/common/frontend/lexer.rs =====
+//! Um lexer dirigido por tabela, comum a todas as linguagens.
 //!
-//! Para registrar uma nova linguagem, acrescente uma linha em
-//! `RUNNERS` e outra em `SESSIONS`.
-
-use crate::common::driver::{Dispatch, Runner};
-use crate::common::language::Language;
-use crate::common::interpreter::{Interpreter, Session};
-
-use crate::arith::{
-    Arith, ArithExtensions, ArithExtensionsMixed, ArithExtensionsRtl, TypedArith, UntypedArith,
-};
-use crate::stlc::{Stlc, StlcRtl};
-use crate::lambda::{
-    LambdaName      as LambdaCallByName,
-    LambdaRtl       as LambdaCallByValueRtl,
-    LambdaValue     as LambdaCallByValue,
-    LambdaNormal    as LambdaNormalOrder,
-};
-
-
-type MakeRunner = fn() -> Box<dyn Runner>;
-type MakeSession = fn() -> Box<dyn Interpreter>;
-
-fn runner<L: Language + 'static>() -> Box<dyn Runner> {
-    Box::new(Dispatch::<L>::new())
-}
-
-fn session_of<L: Language + 'static>() -> Box<dyn Interpreter> {
-    Box::new(Session::<L>::new())
-}
-
-const RUNNERS: &[MakeRunner] = &[
-    runner::<Arith>,
-    runner::<UntypedArith>,
-    runner::<TypedArith>,
-    runner::<ArithExtensions>,
-    runner::<ArithExtensionsRtl>,
-    runner::<ArithExtensionsMixed>,
-
-    runner::<LambdaCallByValue>,
-    runner::<LambdaCallByValueRtl>,
-    runner::<LambdaCallByName>,
-    runner::<LambdaNormalOrder>,
-
-    runner::<Stlc>,
-    runner::<StlcRtl>,
-];
-
-const SESSIONS: &[(&str, MakeSession)] = &[
-    (Arith::NAME, session_of::<Arith>),
-    (UntypedArith::NAME, session_of::<UntypedArith>),
-    (TypedArith::NAME, session_of::<TypedArith>),
-    (ArithExtensions::NAME, session_of::<ArithExtensions>),
-    (ArithExtensionsRtl::NAME, session_of::<ArithExtensionsRtl>),
-    (ArithExtensionsMixed::NAME, session_of::<ArithExtensionsMixed>),
-
-    (LambdaCallByValue::NAME, session_of::<LambdaCallByValue>),
-    (LambdaCallByValueRtl::NAME, session_of::<LambdaCallByValueRtl>),
-    (LambdaCallByName::NAME, session_of::<LambdaCallByName>),
-    (LambdaNormalOrder::NAME, session_of::<LambdaNormalOrder>),
-
-    (Stlc::NAME, session_of::<Stlc>),
-    (StlcRtl::NAME, session_of::<StlcRtl>),
-];
-
-/// Os nomes das linguagens, na ordem de registro.
-pub fn names() -> Vec<&'static str> {
-    SESSIONS.iter().map(|(name, _)| *name).collect()
-}
-
-/// Executores de um comando só (sem estado), para o CLI.
-pub fn all() -> Vec<Box<dyn Runner>> {
-    RUNNERS.iter().map(|make| make()).collect()
-}
-
-pub fn find(name: &str) -> Option<Box<dyn Runner>> {
-    all()
-        .into_iter()
-        .find(|runner| runner.name().eq_ignore_ascii_case(name))
-}
-
-/// O relatório JSON de `source` na linguagem `name`.
-pub fn report(name: &str, source: &str) -> Option<String> {
-    find(name).map(|runner| runner.report(source))
-}
-
-/// Uma sessão interativa nova da linguagem `name`.
-pub fn session(name: &str) -> Option<Box<dyn Interpreter>> {
-    SESSIONS
-        .iter()
-        .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
-        .map(|(_, make)| make())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::driver::Command;
-
-    fn run(command: Command, source: &str) -> Result<String, String> {
-        find("stlc").expect("stlc is registered").run(command, source)
-    }
-
-    #[test]
-    fn finds_languages_case_insensitively() {
-        assert!(find("Stlc").is_some());
-        assert!(find("ARITH").is_some());
-        assert!(find("nope").is_none());
-        assert!(session("Stlc").is_some());
-        assert!(session("nope").is_none());
-    }
-
-    #[test]
-    fn names_follow_registration_order() {
-        assert_eq!(
-            names(),
-            vec![
-                "arith",
-                "untyped-arith",
-                "typed-arith",
-                "arith-extensions",
-                "arith-extensions-rtl",
-                "arith-extensions-mixed",
-                "lambda",
-                "lambda-rtl",
-                "lambda-name",
-                "lambda-normal",
-                "stlc",
-                "stlc-rtl",
-            ]
-        );
-    }
-
-    #[test]
-    fn runners_and_sessions_agree() {
-        let runners: Vec<_> = all().iter().map(|r| r.name()).collect();
-        assert_eq!(runners, names());
-    }
-
-    #[test]
-    fn parse_prints_the_term() {
-        assert_eq!(run(Command::Parse, "(λx:A. x)  y").unwrap(), "(λx:A. x) y\n");
-    }
-
-    #[test]
-    fn type_prints_the_type_and_the_derivation() {
-        assert_eq!(
-            run(Command::Type, "λx:A. x").unwrap(),
-            "type: A->A\n⊢ λx:A. x : A->A  [T-Abs]\n  x:A ⊢ x : A  [T-Var]\n"
-        );
-    }
-
-    #[test]
-    fn small_prints_the_trace() {
-        assert_eq!(
-            run(Command::Small, "(λx:A->A. x) (λy:A. y)").unwrap(),
-            "(λx:A->A. x) (λy:A. y)\n→ λy:A. y  [E-AppAbs]\n"
-        );
-    }
-
-    #[test]
-    fn big_starts_with_the_value() {
-        let out = run(Command::Big, "(λx:A->A. x) (λy:A. y)").unwrap();
-        assert!(out.starts_with("value: λy:A. y\n"));
-    }
-
-    #[test]
-    fn machine_runs_the_compiled_program() {
-        let out = run(Command::Machine, "(λx:A->A. x) (λy:A. y)").unwrap();
-        assert!(out.contains("steps: 5, outcome: final\n"));
-        assert!(out.ends_with("value: <closure>\n"));
-    }
-
-    #[test]
-    fn latex_contains_the_derivations() {
-        let out = run(Command::Latex, "λx:A. x").unwrap();
-        assert!(out.contains(r"\inferrule*") && out.contains("% small-step"));
-    }
-
-    #[test]
-    fn syntax_errors_are_reported() {
-        let error = run(Command::Parse, "λx. x").unwrap_err();
-        assert!(error.starts_with("syntax error:"));
-    }
-
-    #[test]
-    fn full_keeps_going_when_a_stage_fails() {
-        // `x` é livre: não tipa, não avalia, não compila, e a execução trava.
-        let out = run(Command::Full, "x").unwrap();
-
-        assert!(out.contains("type error: unbound variable `x`"));
-        assert!(out.contains("evaluation error: unbound variable `x`"));
-        assert!(out.contains("compile error: unbound variable `x`"));
-        assert!(out.contains("(stuck)"));
-    }
-
-    #[test]
-    fn laws_hold_for_a_well_typed_term() {
-        assert_eq!(run(Command::Laws, "λx:A. x").unwrap(), "all laws hold\n");
-    }
-}
-
-===== src/bin/tapl.rs =====
-//! `tapl`: executa qualquer linguagem registrada.
+//! Cada linguagem declara uma [`LexSpec`] (palavras-chave, símbolos, se há
+//! inteiros e o que fazer com as outras palavras) e o resto, que era repetido
+//! em cada lexer escrito à mão, fica aqui: espaços, posições, o casamento do
+//! símbolo mais longo, operadores incompletos e erros.
 //!
-//!     tapl                          lista as linguagens e os comandos
-//!     tapl stlc                     REPL (`:help` lista os comandos)
-//!     tapl stlc <modo> [programa]   executa um programa (ou lê o stdin se omitido ou `-`)
+//! Como o lexer lê:
 //!
-//! Um programa tem uma ou mais instruções separadas por `;;`, que podem ocupar
-//! várias linhas; um erro de sintaxe mostra o trecho com um `^` sob o erro. No
-//! REPL, uma linha incompleta (um parêntese aberto) pede continuação com `...`;
-//! uma linha em branco executa o que foi digitado.
-
-use std::io::{self, BufRead, Read, Write};
-use std::process::ExitCode;
-
-use simple_languages::common::driver::Command;
-use simple_languages::common::interpreter::{Interpreter, ReplyKind};
-use simple_languages::registry;
-
-fn usage() -> String {
-    let languages = registry::names();
-    let commands: Vec<_> = Command::ALL.iter().map(|c| c.name()).collect();
-
-    format!(
-        "usage: tapl <language> [<command> [term]]\n\
-         \x20 languages: {}\n\
-         \x20 commands:  {}\n\
-         \x20 without a command, starts a REPL (`:<command>` switches, `:q` quits)\n",
-        languages.join(", "),
-        commands.join(", "),
-    )
-}
-
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-
-    match run(&args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            if !message.is_empty() {
-                eprintln!("{message}");
-            }
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn run(args: &[String]) -> Result<(), String> {
-    let Some(language) = args.first() else {
-        print!("{}", usage());
-        return Ok(());
-    };
-
-    if matches!(language.as_str(), "-h" | "--help" | "help") {
-        print!("{}", usage());
-        return Ok(());
-    }
-
-    let mut session = registry::session(language)
-        .ok_or_else(|| format!("unknown language `{language}`\n\n{}", usage()))?;
-
-    match args.get(1) {
-        None => repl(&mut *session),
-        Some(command) => {
-            let command: Command = command.parse()?;
-            let source = if args.len() > 2 && args[2] != "-" {
-                args[2..].join(" ")
-            } else {
-                read_stdin()?
-            };
-
-            session.select_mode(command)?;
-            let reply = session.submit(&source);
-
-            if reply.kind == ReplyKind::Error {
-                // um programa mostra o que executou antes do erro
-                if reply.blocks.is_empty() {
-                    return Err(reply.text.trim_end().to_string());
-                }
-                print!("{}", with_newline(&reply.text));
-                return Err(String::new());
-            }
-
-            print!("{}", with_newline(&reply.text));
-            Ok(())
-        }
-    }
-}
-
-fn read_stdin() -> Result<String, String> {
-    let mut source = String::new();
-    io::stdin()
-        .read_to_string(&mut source)
-        .map_err(|e| e.to_string())?;
-    Ok(source)
-}
-
-fn repl(session: &mut dyn Interpreter) -> Result<(), String> {
-    let stdin = io::stdin();
-    let mut buffer = String::new();
-
-    println!("{} — :help for commands, :quit to leave", session.language());
-
-    loop {
-        if buffer.is_empty() {
-            print!("{}({})> ", session.language(), session.mode().name());
-        } else {
-            print!("{}... ", " ".repeat(session.language().len() + session.mode().name().len() + 1));
-        }
-        io::stdout().flush().map_err(|e| e.to_string())?;
-
-        let mut line = String::new();
-        if stdin.lock().read_line(&mut line).map_err(|e| e.to_string())? == 0 {
-            println!();
-            if buffer.trim().is_empty() {
-                return Ok(()); // EOF
-            }
-            line.clear(); // EOF no meio de uma entrada: executa o que há
-        } else if buffer.is_empty() && line.trim().is_empty() {
-            continue;
-        } else {
-            buffer.push_str(&line);
-            // uma linha em branco executa, mesmo incompleta (para ver o erro)
-            if !line.trim().is_empty() && session.needs_more(&buffer) {
-                continue;
-            }
-        }
-
-        let reply = session.submit(&buffer);
-        buffer.clear();
-
-        if !reply.text.is_empty() {
-            match (reply.kind, reply.blocks.is_empty()) {
-                (ReplyKind::Error, true) => println!("error: {}", reply.text.trim_end()),
-                _ => print!("{}", with_newline(&reply.text)),
-            }
-        }
-        if reply.quit {
-            return Ok(());
-        }
-    }
-}
-
-fn with_newline(text: &str) -> String {
-    if text.ends_with('\n') {
-        text.to_string()
-    } else {
-        format!("{text}\n")
-    }
-}
-
-===== src/common/language.rs =====
-//! ## trait [`Language`]
-//!
-//! `Language` é um *pacote*: um tipo marcador por linguagem cujos tipos
-//! associados apontam para os marcadores de cada semântica (`Typing`,
-//! `Step`, `BigStep`, `Compile`). Com isso o driver, o CLI e o conjunto
-//! de leis são escritos uma vez, para qualquer linguagem.
-//!
-//! `Type` e `Value` aparecem *duas vezes* de propósito: como tipos do
-//! pacote (onde declaramos `Display + ToLatex`) e como parâmetros das
-//! semânticas (`Typing<Type = Self::Type>`). O compilador só propaga
-//! limites declarados em tipos associados do próprio `Self`.
-//!
-//! Linguagem sem tipos: use `type Typing = NoTyping<Self::Term>`.
-
-use std::fmt::Display;
-
-// `Diagnostic` faz parte do pacote de erros (sintaxe, tipo etc) com posição
-use crate::common::diagnostic::Diagnostic;
-
-//  `document` é responsável pela produção de documentos externos (à web)
-use crate::common::document::Block;
-
-// `machine_language` contem as regras de avaliação e compilação da linguagem
-//  para linguagem de máquina abstrata
-use crate::common::machine::machine_language::{compilation_is_correct, Compile, MachineRule};
-
-//  leis às quais devem seguir toda linguagem?
-use crate::common::semantics::laws::{
-    final_states_do_not_step, preservation, small_step_agrees_with_big_step,
-    trace_is_connected, well_typed_evaluates, well_typed_never_gets_stuck,
-};
-
-//  categorias genéricas de semântica formal para linguagens
-use crate::common::semantics::{run, BigStep, Rule, Step, Typing};
-
-//  suporte à definições globais e substituição de variáveis
-use crate::common::semantics::substitution::DefinitionSupport;
-
-//  produção de expressões latex a partir de termos e tipos
-use crate::common::ToLatex;
-
-/// Um termo de exemplo, com um título, para o REPL e para a página web.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Example {
-    pub title: &'static str,
-    pub source: &'static str,
-}
-
-/// Uma categoria sintática: `t ::= x | λx:T. t | ...` (em LaTeX, modo matemático).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Syntax {
-    /// O nome da categoria, para leitores: `termos`, `valores`, `tipos`.
-    pub title: &'static str,
-    /// A metavariável: `t`, `v`, `T`.
-    pub meta: &'static str,
-    pub productions: &'static [&'static str],
-}
-
-pub trait Language {
-    /// Nome usado no CLI (`tapl lambda ...`).
-    const NAME: &'static str;
-
-    /// Uma linha descrevendo a linguagem.
-    const DESCRIPTION: &'static str = "";
-
-    /// A linguagem tem variáveis livres, de modo que o interpretador pode
-    /// oferecer definições (`nome = termo`)?
-    const SUPPORTS_DEFINITIONS: bool = false;
-
-    ///  termos e tipos da linguagem
-    type Term: Clone + PartialEq + Display + ToLatex;
-    type Type: Clone + PartialEq + Display + ToLatex;
-
-    /// valores da linguagem
-    /// O valor da semântica natural. Converte-se em termo para que se possa
-    /// compará-lo ao resultado da semântica estrutural.
-    type Value: Clone + Display + ToLatex + Into<Self::Term>;
-    
-    //  erros de sintaxe
-    type SyntaxError: std::error::Error + Diagnostic;
-
-    //  semântica de tipos
-    type Typing: Typing<Term = Self::Term, Type = Self::Type>;
-
-    //  avaliação small-step
-    type Small: Step<State = Self::Term>;
-
-    //  avaliação big-step
-    type Big: BigStep<Term = Self::Term, Value = Self::Value>;
-
-    //  compilação para linguagem de máquina
-    type Compiler: Compile<Source = Self::Term, Value = Self::Value>;
-
-    /// suporte à definições globais e à substituição de variáveis
-    type Definitions: DefinitionSupport<Self::Term>;
-
-    /// `[name ↦ value] term`: usada pelo interpretador para expandir
-    /// definições. O padrão não substitui nada (linguagens sem variáveis).
-    fn substitute(term: &Self::Term, _name: &str, _value: &Self::Term) -> Self::Term {
-        term.clone()
-    }
-
-
-    /// Texto → termo (scanner, lexer e parser da linguagem).
-    fn parse(source: &str) -> Result<Self::Term, Self::SyntaxError>;
-
-
-    /// --- web ---
-    /// Exemplos mostrados no REPL (`:examples`) e na página web.
-    fn examples() -> &'static [Example] {
-        &[]
-    }
-
-    /// A gramática da linguagem, mostrada por `:syntax` e na página web.
-    fn syntax() -> &'static [Syntax] {
-        &[]
-    }
-
-
-        /// O AST de `term` (rótulos e filhos na ordem do texto), para a página
-    /// mostrar a árvore e destacar o redex de cada passo. O padrão é não
-    /// oferecer a visão.
-    fn outline(_term: &Self::Term) -> Option<crate::common::outline::Outline> {
-        None
-    }
-
-    /// Onde cada subtermo de `source` está no texto (mesma forma que
-    /// [`Language::outline`]), para mostrar erros de tipo sob o trecho
-    /// culpado. O padrão não oferece posições.
-    fn spans(_source: &str) -> Option<crate::common::outline::SpanTree> {
-        None
-    }
-
-    /// Os trechos de `source` com o seu papel (palavra-chave, operador,
-    /// variável...), para a página colorir o texto. O padrão não colore.
-    fn highlights(_source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
-        None
-    }
-}
-
-/// O que uma linguagem define: quais semânticas existem (as demais são
-/// marcadores `NoTyping`, `NoSmallStep`, `NoBigStep` e `NoCompile`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Capabilities {
-    pub typing: bool,
-    pub small_step: bool,
-    pub big_step: bool,
-    pub compile: bool,
-}
-
-pub fn capabilities<L: Language>() -> Capabilities {
-    Capabilities {
-        typing: <L::Typing as Typing>::DEFINED,
-        small_step: <L::Small as Step>::DEFINED,
-        big_step: <L::Big as BigStep>::DEFINED,
-        compile: <L::Compiler as Compile>::AVAILABLE,
-    }
-}
-
-/// Roda as leis genéricas que se aplicam à linguagem sobre `term` e devolve os
-/// nomes das que *falham* (vazio = tudo certo). Cada lei relaciona duas ou
-/// mais semânticas e só roda se todas existirem. As que supõem um termo bem
-/// tipado valem vacuamente para os que não são.
-pub fn law_violations<L: Language>(term: &L::Term) -> Vec<&'static str> {
-    let caps = capabilities::<L>();
-    let mut violated = Vec::new();
-    let mut check = |name: &'static str, holds: bool| {
-        if !holds {
-            violated.push(name);
-        }
-    };
-
-    if caps.small_step {
-        check(
-            "final states do not step",
-            final_states_do_not_step::<L::Small>(term),
-        );
-        check(
-            "small-step traces are connected",
-            trace_is_connected(&run::<L::Small>(term.clone())),
-        );
-    }
-    if caps.small_step && caps.big_step {
-        check(
-            "small-step agrees with big-step",
-            small_step_agrees_with_big_step::<L::Small, L::Big>(term),
-        );
-    }
-    if caps.typing && caps.big_step {
-        check(
-            "well-typed terms evaluate (big-step)",
-            well_typed_evaluates::<L::Typing, L::Big>(term),
-        );
-    }
-    if caps.typing && caps.small_step {
-        check(
-            "progress",
-            well_typed_never_gets_stuck::<L::Typing, L::Small>(term),
-        );
-        check("preservation", preservation::<L::Typing, L::Small>(term));
-    }
-    if caps.compile && caps.big_step {
-        check(
-            "compilation is correct",
-            compilation_is_correct::<L::Compiler, L::Big>(term),
-        );
-    }
-
-    violated
-}
-
-/// Quantas leis se aplicam a `L` (as de `law_violations`).
-pub fn applicable_laws<L: Language>() -> usize {
-    let caps = capabilities::<L>();
-    let mut count = 0;
-    if caps.small_step {
-        count += 2;
-    }
-    if caps.small_step && caps.big_step {
-        count += 1;
-    }
-    if caps.typing && caps.big_step {
-        count += 1;
-    }
-    if caps.typing && caps.small_step {
-        count += 2;
-    }
-    if caps.compile && caps.big_step {
-        count += 1;
-    }
-    count
-}
-
-// =============================================================================
-// Referência: sintaxe e regras
-// =============================================================================
-
-/// A gramática como uma tabela `array` alinhada em `::=`.
-fn syntax_latex(items: &[Syntax]) -> String {
-    let mut out = String::from(r"\begin{array}{llcl}");
-
-    for (i, item) in items.iter().enumerate() {
-        for (j, production) in item.productions.iter().enumerate() {
-            let (title, meta, separator) = if j == 0 {
-                (format!(r"\text{{{}}}", item.title), item.meta.to_string(), "::=")
-            } else {
-                (String::new(), String::new(), r"\mid")
-            };
-
-            let end = j + 1 == item.productions.len();
-            let last_group = i + 1 == items.len();
-            let line_break = match (end, last_group) {
-                (true, true) => "",
-                (true, false) => r" \\[0.7em]",
-                (false, _) => r" \\",
-            };
-
-            out.push_str(&format!("\n{title} & {meta} & {separator} & {production}{line_break}"));
-        }
-    }
-
-    out.push_str("\n\\end{array}");
-    out
-}
-
-/// A gramática de `L`, como blocos para o terminal e para a página.
-pub fn syntax_blocks<L: Language>() -> Vec<Block> {
-    let items = L::syntax();
-    if items.is_empty() {
-        return Vec::new();
-    }
-
-    let latex = syntax_latex(items);
-    vec![
-        Block::Heading("sintaxe".to_string()),
-        Block::math(latex.clone(), latex.clone(), latex),
-    ]
-}
-
-fn rule_group<R: Rule>(out: &mut Vec<Block>, title: &str, judgment: &str, rules: &[R]) {
-    if rules.is_empty() {
-        return;
-    }
-
-    out.push(Block::Heading(title.to_string()));
-    out.push(Block::math(judgment, judgment, judgment));
-
-    for rule in rules {
-        let (web, tex) = match rule.schema() {
-            Some(schema) => (schema.to_katex(rule.name()), schema.to_latex(rule.name())),
-            None => (rule.to_katex(), rule.to_latex()),
-        };
-        out.push(Block::math(tex.clone(), web, tex));
-    }
-}
-
-/// As regras de `L`, agrupadas por julgamento: tipagem, as duas semânticas e
-/// a máquina virtual (compartilhada por todas as linguagens).
-pub fn rule_blocks<L: Language>() -> Vec<Block> {
-    let caps = capabilities::<L>();
-    let mut out = Vec::new();
-
-    if caps.typing {
-        rule_group(
-            &mut out,
-            "tipagem",
-            r"\Gamma \vdash t : T",
-            <L::Typing as Typing>::rules(),
-        );
-    }
-    if caps.small_step {
-        rule_group(
-            &mut out,
-            "semântica estrutural (small-step)",
-            r"t \to t'",
-            <L::Small as Step>::rules(),
-        );
-    }
-    if caps.big_step {
-        rule_group(
-            &mut out,
-            "semântica natural (big-step)",
-            r"t \Downarrow v",
-            <L::Big as BigStep>::rules(),
-        );
-    }
-    if caps.compile {
-        rule_group(
-            &mut out,
-            "máquina virtual (memória μ omitida onde não é usada)",
-            r"\langle c,\ s,\ e,\ f \rangle \to \langle c',\ s',\ e',\ f' \rangle",
-            MachineRule::all(),
-        );
-    }
-
-    out
-}
-===== src/common/driver.rs =====
-//! O driver: executa um comando sobre o texto-fonte de qualquer
-//! [`Language`], devolvendo o relatório como texto.
-//!
-//! [`Runner`] é a versão com tipos apagados (objeto-seguro), que o
-//! registro e o CLI usam para guardar linguagens diferentes na mesma
-//! lista.
-//!
-//! Os erros são `String`s já formatadas, com o nome do estágio
-//! (`syntax error: ...`, `type error: ...`).
-
-use std::marker::PhantomData;
-use std::str::FromStr;
-
-use crate::common::diagnostic::render;
-use crate::common::document::{blocks_to_text, Block};
-use crate::common::language::{applicable_laws, capabilities, law_violations, Capabilities, Language};
-use crate::common::machine::{Compile, Vm};
-use crate::common::machine::Machine;
-use crate::common::semantics::{run_with_fuel, BigStep, Typing, DEFAULT_FUEL};
-use crate::common::ToLatex;
-
-// =============================================================================
-// Options
-// =============================================================================
-
-/// Limites de uma execução.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Options {
-    /// Máximo de passos da semântica estrutural e da máquina.
-    pub fuel: usize,
-    /// Máximo de passos mostrados em um trace (o resto é resumido).
-    pub max_steps_shown: usize,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self { fuel: DEFAULT_FUEL, max_steps_shown: 100 }
-    }
-}
-
-// =============================================================================
-// Command
-// =============================================================================
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command {
-    /// O termo lido, reimpresso (confere o parser).
-    Parse,
-    /// Γ ⊢ t : T, com a derivação.
-    Type,
-    /// A execução passo a passo (semântica estrutural).
-    Small,
-    /// t ⇓ v, com a derivação.
-    Big,
-    /// As derivações e a execução em LaTeX (requer `mathpartir`).
-    Latex,
-    /// O código de máquina (desassemblado).
-    Compile,
-    /// A execução na máquina virtual.
-    Machine,
-    /// Roda as leis genéricas sobre o termo.
-    Laws,
-    /// Todos os estágios, seguindo mesmo se um deles falhar.
-    Full,
-}
-
-impl Command {
-    pub const ALL: [Command; 9] = [
-        Command::Parse,
-        Command::Type,
-        Command::Small,
-        Command::Big,
-        Command::Latex,
-        Command::Compile,
-        Command::Machine,
-        Command::Laws,
-        Command::Full,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Command::Parse => "parse",
-            Command::Type => "type",
-            Command::Small => "small",
-            Command::Big => "big",
-            Command::Latex => "latex",
-            Command::Compile => "compile",
-            Command::Machine => "machine",
-            Command::Laws => "laws",
-            Command::Full => "full",
-        }
-    }
-}
-
-impl Command {
-    /// O modo faz sentido para uma linguagem com estas capacidades?
-    pub fn is_available(self, caps: Capabilities) -> bool {
-        match self {
-            Command::Type => caps.typing,
-            Command::Small => caps.small_step,
-            Command::Big => caps.big_step,
-            Command::Compile | Command::Machine => caps.compile,
-            Command::Parse | Command::Latex | Command::Laws | Command::Full => true,
-        }
-    }
-
-    /// O que falta à linguagem `language` para este modo.
-    pub fn requires(self) -> &'static str {
-        match self {
-            Command::Type => "a type system",
-            Command::Small => "small-step semantics",
-            Command::Big => "big-step semantics",
-            Command::Compile | Command::Machine => "a compiler to the virtual machine",
-            Command::Parse | Command::Latex | Command::Laws | Command::Full => "anything",
-        }
-    }
-
-    /// A mensagem de um modo indisponível: `stlc does not define big-step semantics`.
-    pub fn unavailable(self, language: &str) -> String {
-        format!("{language} does not define {}", self.requires())
-    }
-}
-
-impl FromStr for Command {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, String> {
-        Command::ALL
-            .into_iter()
-            .find(|command| command.name() == s)
-            .ok_or_else(|| {
-                let names: Vec<_> = Command::ALL.iter().map(|c| c.name()).collect();
-                format!("unknown command `{s}` (expected one of: {})", names.join(", "))
-            })
-    }
-}
-
-// =============================================================================
-// execute
-// =============================================================================
-
-pub fn execute<L: Language>(command: Command, source: &str) -> Result<String, String> {
-    execute_with::<L>(command, source, &Options::default())
-}
-
-pub fn execute_with<L: Language>(
-    command: Command,
-    source: &str,
-    options: &Options,
-) -> Result<String, String> {
-    let term = L::parse(source)
-        .map_err(|e| format!("syntax error: {}", render(source, 0, &e)))?;
-    execute_term::<L>(command, &term, options)
-}
-
-/// Executa `command` sobre um termo já lido (o interpretador expande as
-/// definições antes de chamar), devolvendo o texto do terminal.
-pub fn execute_term<L: Language>(
-    command: Command,
-    term: &L::Term,
-    options: &Options,
-) -> Result<String, String> {
-    execute_blocks::<L>(command, term, options).map(|blocks| blocks_to_text(&blocks))
-}
-
-/// Como [`execute_term`], mas devolve os blocos (texto, fórmulas, títulos),
-/// que a página web renderiza com o KaTeX.
-pub fn execute_blocks<L: Language>(
-    command: Command,
-    term: &L::Term,
-    options: &Options,
-) -> Result<Vec<Block>, String> {
-    if !command.is_available(capabilities::<L>()) {
-        return Err(command.unavailable(L::NAME));
-    }
-
-    match command {
-        Command::Parse => Ok(vec![term_block::<L>(term)]),
-        Command::Type => typing::<L>(term),
-        Command::Small => Ok(small_step::<L>(term, options)),
-        Command::Big => big_step::<L>(term),
-        Command::Latex => Ok(latex::<L>(term, options)),
-        Command::Compile => compile::<L>(term),
-        Command::Machine => machine::<L>(term, true, options),
-        Command::Laws => Ok(laws::<L>(term)),
-        Command::Full => Ok(full::<L>(term, options)),
-    }
-}
-
-fn term_block<L: Language>(term: &L::Term) -> Block {
-    Block::math(format!("{term}\n"), term.to_latex(), term.to_latex())
-}
-
-fn typing<L: Language>(term: &L::Term) -> Result<Vec<Block>, String> {
-    let derivation =
-        <L::Typing as Typing>::check(term).map_err(|e| format!("type error: {e}"))?;
-
-    Ok(vec![Block::math(
-        format!("type: {}\n{}", derivation.conclusion.ty, derivation.to_text()),
-        derivation.to_katex_tree(),
-        derivation.to_latex_tree(),
-    )])
-}
-
-fn small_step<L: Language>(term: &L::Term, options: &Options) -> Vec<Block> {
-    let trace = run_with_fuel::<L::Small>(term.clone(), options.fuel);
-
-    vec![Block::math(
-        trace.to_text_limited(options.max_steps_shown),
-        trace.to_katex_limited(options.max_steps_shown),
-        trace.to_latex_limited(options.max_steps_shown),
-    )]
-}
-
-fn big_step<L: Language>(term: &L::Term) -> Result<Vec<Block>, String> {
-    let derivation =
-        <L::Big as BigStep>::evaluate(term).map_err(|e| format!("evaluation error: {e}"))?;
-
-    Ok(vec![Block::math(
-        format!("value: {}\n{}", derivation.conclusion.value, derivation.to_text()),
-        derivation.to_katex_tree(),
-        derivation.to_latex_tree(),
-    )])
-}
-
-fn compile<L: Language>(term: &L::Term) -> Result<Vec<Block>, String> {
-    let program =
-        <L::Compiler as Compile>::compile(term).map_err(|e| format!("compile error: {e}"))?;
-
-    Ok(vec![Block::Text(program.to_string())])
-}
-
-fn machine<L: Language>(
-    term: &L::Term,
-    verbose: bool,
-    options: &Options,
-) -> Result<Vec<Block>, String> {
-    let program =
-        <L::Compiler as Compile>::compile(term).map_err(|e| format!("compile error: {e}"))?;
-    let execution = Vm::execute_with_fuel(&program, options.fuel);
-
-    let mut out = String::new();
-    if verbose {
-        out.push_str(&execution.trace.to_text_limited(options.max_steps_shown));
-    }
-    out.push_str(&format!(
-        "steps: {}, outcome: {}\n",
-        execution.trace.len(),
-        execution.trace.outcome
-    ));
-    match &execution.value {
-        Some(value) => out.push_str(&format!("value: {value}\n")),
-        None => out.push_str("no value\n"),
-    }
-
-    Ok(vec![Block::Text(out)])
-}
-
-/// O modo `latex`: as três derivações como fórmulas, cujo `text` é o código
-/// LaTeX (`mathpartir`) para colar em um `.tex`.
-fn latex<L: Language>(term: &L::Term, options: &Options) -> Vec<Block> {
-    let caps = capabilities::<L>();
-    let mut out = Vec::new();
-
-    if caps.typing {
-        match <L::Typing as Typing>::check(term) {
-            Ok(d) => {
-                let tex = d.to_latex_tree();
-                out.push(Block::math(
-                    format!("% typing\n\\[\n{tex}\n\\]\n\n"),
-                    d.to_katex_tree(),
-                    tex,
-                ));
-            }
-            Err(e) => out.push(Block::Error(format!("% type error: {e}\n\n"))),
-        }
-    }
-
-    if caps.big_step {
-        match <L::Big as BigStep>::evaluate(term) {
-            Ok(d) => {
-                let tex = d.to_latex_tree();
-                out.push(Block::math(
-                    format!("% big-step\n\\[\n{tex}\n\\]\n\n"),
-                    d.to_katex_tree(),
-                    tex,
-                ));
-            }
-            Err(e) => out.push(Block::Error(format!("% evaluation error: {e}\n\n"))),
-        }
-    }
-
-    if caps.small_step {
-        let trace = run_with_fuel::<L::Small>(term.clone(), options.fuel);
-        let tex = trace.to_latex_limited(options.max_steps_shown);
-        out.push(Block::math(
-            format!("% small-step\n\\[\n{tex}\n\\]\n"),
-            trace.to_katex_limited(options.max_steps_shown),
-            tex,
-        ));
-    }
-
-    out
-}
-
-fn laws<L: Language>(term: &L::Term) -> Vec<Block> {
-    if applicable_laws::<L>() == 0 {
-        return vec![Block::Text(format!(
-            "no laws apply: {} does not define enough semantics to relate\n",
-            L::NAME
-        ))];
-    }
-
-    let violated = law_violations::<L>(term);
-
-    let text = if violated.is_empty() {
-        "all laws hold\n".to_string()
-    } else {
-        format!("violated: {}\n", violated.join(", "))
-    };
-    vec![Block::Text(text)]
-}
-
-/// Uma seção de `full`: um título e o resultado do estágio (um erro de um
-/// estágio vira um bloco de erro, e os demais continuam).
-fn section(out: &mut Vec<Block>, title: &str, body: Result<Vec<Block>, String>) {
-    out.push(Block::Heading(title.to_string()));
-    match body {
-        Ok(blocks) => out.extend(blocks),
-        Err(text) => out.push(Block::Error(text)),
-    }
-}
-
-/// Um estágio de `full` que a linguagem não define vira uma nota, não um erro.
-fn stage<L: Language>(
-    out: &mut Vec<Block>,
-    title: &str,
-    command: Command,
-    body: impl FnOnce() -> Result<Vec<Block>, String>,
-) {
-    if command.is_available(capabilities::<L>()) {
-        section(out, title, body());
-    } else {
-        section(out, title, Ok(vec![Block::Text(format!("not defined: {}\n", command.unavailable(L::NAME)))]));
-    }
-}
-
-/// Todos os estágios. Cada um é independente (os tipos são apagados na
-/// compilação), então um termo mal tipado ainda mostra como trava.
-fn full<L: Language>(term: &L::Term, options: &Options) -> Vec<Block> {
-    let mut out = Vec::new();
-
-    section(&mut out, "term", Ok(vec![term_block::<L>(term)]));
-    stage::<L>(&mut out, "type", Command::Type, || typing::<L>(term));
-    stage::<L>(&mut out, "small-step", Command::Small, || Ok(small_step::<L>(term, options)));
-    stage::<L>(&mut out, "big-step", Command::Big, || big_step::<L>(term));
-    stage::<L>(&mut out, "machine code", Command::Compile, || compile::<L>(term));
-    stage::<L>(&mut out, "machine", Command::Machine, || machine::<L>(term, false, options));
-    section(&mut out, "laws", Ok(laws::<L>(term)));
-
-    out
-}
-
-// =============================================================================
-// Runner
-// =============================================================================
-
-/// Uma linguagem com os tipos apagados.
-pub trait Runner {
-    fn name(&self) -> &'static str;
-    fn run(&self, command: Command, source: &str) -> Result<String, String>;
-    /// O relatório estruturado em JSON (ver `common::report`).
-    fn report(&self, source: &str) -> String;
-}
-
-pub struct Dispatch<L>(PhantomData<fn() -> L>);
-
-impl<L> Dispatch<L> {
-    pub fn new() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<L> Default for Dispatch<L> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<L: Language> Runner for Dispatch<L> {
-    fn name(&self) -> &'static str {
-        L::NAME
-    }
-
-    fn run(&self, command: Command, source: &str) -> Result<String, String> {
-        execute::<L>(command, source)
-    }
-
-    fn report(&self, source: &str) -> String {
-        crate::common::report::report_json::<L>(source, &Options::default())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn commands_round_trip_through_their_names() {
-        for command in Command::ALL {
-            assert_eq!(command.name().parse::<Command>(), Ok(command));
-        }
-    }
-
-    #[test]
-    fn unknown_commands_list_the_valid_ones() {
-        let error = "nope".parse::<Command>().unwrap_err();
-        assert!(error.contains("nope") && error.contains("machine"));
-    }
-}
-
-===== src/common/interpreter.rs =====
-//! O interpretador interativo, genérico em qualquer [`Language`].
-//!
-//! [`Session`] guarda o estado de uma sessão (modo atual, limite de
-//! passos, definições) e transforma cada linha digitada em uma [`Reply`].
-//! Não faz entrada nem saída: o REPL do terminal e a página web (WASM)
-//! são apenas camadas finas sobre [`Interpreter::submit`].
-//!
-//! Uma submissão é um *programa*: uma ou mais instruções separadas por `;;`
-//! (as quebras de linha são espaço em branco, então uma instrução pode ocupar
-//! várias linhas). Cada instrução pode ser:
-//!
-//! - um termo, executado no modo atual (`full`, `type`, `small`, ...);
-//! - uma definição `nome = termo` (linguagens com variáveis; o termo é
-//!   expandido na hora e as definições são substituídas nas instruções
-//!   seguintes);
-//! - um comando `:help`, `:mode`, `:fuel`, `:defs`, `:reset`,
-//!   `:examples`, `:example N`, `:syntax`, `:rules`, `:quit`, ou `:<modo>`
-//!   para trocar de modo.
-//!
-//! Um programa para na primeira instrução que falha. Os erros de sintaxe
-//! mostram o trecho do fonte com um `^` sob o erro, com a linha e a coluna
-//! contadas no programa inteiro.
-//!
-//! [`Interpreter::needs_more`] diz se o texto acabou cedo demais (um
-//! parêntese aberto, um `λx:A.` sem corpo): o terminal e a página usam isso
-//! para pedir mais uma linha em vez de mostrar um erro.
-//!
-//! As entradas são limitadas ([`MAX_INPUT_CHARS`] por instrução,
-//! [`MAX_PROGRAM_CHARS`] e [`MAX_STATEMENTS`] no total, [`MAX_NESTING`],
-//! [`MAX_FUEL`]) porque o interpretador também roda no navegador, onde a
-//! pilha é pequena e um laço longo congela a aba.
-
-use std::fmt::Write as _;
-use std::str::FromStr;
-
-use crate::common::diagnostic::{render, Diagnostic};
-use crate::common::document::{blocks_to_text, Block};
-use crate::common::driver::{execute_blocks, Command, Options};
-use crate::common::language::{capabilities, rule_blocks, syntax_blocks, Example, Language};
-
-/// Tamanho máximo de uma instrução, em caracteres.
-pub const MAX_INPUT_CHARS: usize = 2_000;
-/// Tamanho máximo de um programa (todas as instruções), em caracteres.
-pub const MAX_PROGRAM_CHARS: usize = 20_000;
-/// Número máximo de instruções num programa.
-pub const MAX_STATEMENTS: usize = 100;
-/// Profundidade máxima de parênteses aninhados.
-pub const MAX_NESTING: usize = 100;
-/// Maior valor aceito por `:fuel`.
-pub const MAX_FUEL: usize = 20_000;
-
-// =============================================================================
-// Reply
-// =============================================================================
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReplyKind {
-    /// O resultado de executar um termo.
-    Output,
-    /// Um erro (sintaxe, tipo, avaliação, comando inválido).
-    Error,
-    /// Uma mensagem do próprio interpretador (ajuda, mudança de modo).
-    Info,
-}
-
-impl ReplyKind {
-    pub fn name(self) -> &'static str {
-        match self {
-            ReplyKind::Output => "output",
-            ReplyKind::Error => "error",
-            ReplyKind::Info => "info",
-        }
-    }
-}
-
+//! - uma *palavra* começa onde `word_start` diz (padrão: letra ASCII) e
+//!   continua enquanto `word_continue` disser (padrão: letra, dígito ou `_`);
+//! - um *inteiro* é uma sequência de dígitos ASCII (se a linguagem os tiver);
+//! - os símbolos casam pelo mais longo (`->` vence `-`);
+//! - um símbolo que só aparece como começo de outro (`=` em `==`, `-` em `->`)
+//!   é um operador incompleto: [`LexError::UnexpectedEndOfOperator`];
+//! - comentários de linha (`--`) e de bloco (`(* ... *)`, que podem atravessar
+//!   linhas, sem aninhamento) são ignorados;
+//! - as posições ([`Span`]) contam `char`s, não bytes.
+
+use std::fmt;
+
+use crate::common::diagnostic::{Diagnostic, Position};
+use crate::common::{SourceLine, Span};
+
+/// Um token: o tipo `K` (uma enum por linguagem), o texto e a posição.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reply {
-    pub kind: ReplyKind,
-    /// A resposta como texto (o que o terminal imprime).
-    pub text: String,
-    /// A mesma resposta como blocos (títulos, texto, fórmulas); vazio nas
-    /// respostas que são só uma mensagem. A página web renderiza os blocos.
-    pub blocks: Vec<Block>,
-    /// O usuário pediu para sair (`:quit`).
-    pub quit: bool,
+pub struct Token<K> {
+    pub kind: K,
+    pub lexeme: String,
+    pub span: Span,
 }
 
-impl Reply {
-    fn new(kind: ReplyKind, text: impl Into<String>) -> Self {
-        Self { kind, text: text.into(), blocks: Vec::new(), quit: false }
-    }
-
-    fn with_blocks(kind: ReplyKind, blocks: Vec<Block>) -> Self {
-        Self { kind, text: blocks_to_text(&blocks), blocks, quit: false }
-    }
-
-    fn error(text: impl Into<String>) -> Self {
-        Self::new(ReplyKind::Error, text)
-    }
-
-    fn info(text: impl Into<String>) -> Self {
-        Self::new(ReplyKind::Info, text)
+impl<K> Token<K> {
+    pub fn new(kind: K, lexeme: impl Into<String>, span: Span) -> Self {
+        Self { kind, lexeme: lexeme.into(), span }
     }
 }
 
-// =============================================================================
-// Interpreter (com tipos apagados)
-// =============================================================================
-
-/// Uma sessão de uma linguagem qualquer, com os tipos apagados, para
-/// guardar linguagens diferentes na mesma lista (ver `registry`).
-pub trait Interpreter {
-    fn language(&self) -> &'static str;
-    fn description(&self) -> &'static str;
-    fn examples(&self) -> &'static [Example];
-    fn supports_definitions(&self) -> bool;
-
-    fn mode(&self) -> Command;
-    fn set_mode(&mut self, command: Command);
-
-    /// Os modos que a linguagem suporta (um sem big-step não tem `big`).
-    fn modes(&self) -> Vec<Command>;
-
-    /// Troca o modo, recusando um que a linguagem não suporta.
-    fn select_mode(&mut self, command: Command) -> Result<(), String>;
-
-    /// O texto acabou cedo demais, e mais linhas poderiam completá-lo?
-    fn needs_more(&self, text: &str) -> bool;
-
-    fn fuel(&self) -> usize;
-    /// Limita o valor a `1..=MAX_FUEL` e devolve o valor efetivo.
-    fn set_fuel(&mut self, fuel: usize) -> usize;
-
-    /// As definições, como pares `(nome, termo)`.
-    fn definitions(&self) -> Vec<(String, String)>;
-
-    /// A gramática da linguagem, como blocos (vazio se não declarada).
-    fn syntax(&self) -> Vec<Block>;
-
-    /// As regras de tipagem, das duas semânticas e da máquina, como blocos.
-    fn rules(&self) -> Vec<Block>;
-
-    /// Executa um programa (uma ou mais instruções separadas por `;;`).
-    fn submit(&mut self, text: &str) -> Reply;
+/// O que fazer com uma palavra que não é palavra-chave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Words<K> {
+    /// É um identificador (uma variável, um nome de tipo).
+    Identifier(K),
+    /// É um erro; o texto é uma dica para a mensagem (`"arith has no variables"`).
+    Reject(&'static str),
 }
 
-// =============================================================================
-// Session
-// =============================================================================
-
-pub struct Session<L: Language> {
-    mode: Command,
-    options: Options,
-    definitions: Vec<(String, L::Term)>,
+/// Começa uma palavra: letra ASCII.
+pub fn ascii_word_start(c: char) -> bool {
+    c.is_ascii_alphabetic()
 }
 
-impl<L: Language> Session<L> {
-    pub fn new() -> Self {
-        Self {
-            mode: Command::Full,
-            options: Options::default(),
-            definitions: Vec::new(),
+/// Continua uma palavra: letra ASCII, dígito ou `_`.
+pub fn ascii_word_continue(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// A descrição léxica de uma linguagem.
+///
+/// Uma tabela curta parte de [`LexSpec::EMPTY`]:
+///
+/// ```ignore
+/// const SPEC: LexSpec<Kind> = LexSpec {
+///     keywords: &[("if", Kind::If)],
+///     symbols: &[("->", Kind::Arrow)],
+///     words: Words::Identifier(Kind::Ident),
+///     ..LexSpec::EMPTY
+/// };
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct LexSpec<K: 'static> {
+    /// Palavras reservadas: `("if", If)`.
+    pub keywords: &'static [(&'static str, K)],
+    /// Símbolos: `("->", Arrow)`. Podem ter mais de um caractere, e mais de
+    /// um símbolo pode ter o mesmo tipo (`λ` e `\`).
+    pub symbols: &'static [(&'static str, K)],
+    /// O tipo dos literais inteiros, se a linguagem os tiver.
+    pub integer: Option<K>,
+    /// O que fazer com as demais palavras.
+    pub words: Words<K>,
+    /// O começo de um comentário de linha (`"--"`), se houver.
+    pub line_comment: Option<&'static str>,
+    /// Os delimitadores de um comentário de bloco (`("(*", "*)")`), se houver.
+    pub block_comment: Option<(&'static str, &'static str)>,
+    /// Quais caracteres podem começar uma palavra.
+    pub word_start: fn(char) -> bool,
+    /// Quais caracteres podem continuar uma palavra.
+    pub word_continue: fn(char) -> bool,
+}
+
+impl<K: 'static> LexSpec<K> {
+    /// Uma tabela vazia: sem palavras-chave, símbolos, inteiros nem comentários,
+    /// e toda palavra é um erro.
+    pub const EMPTY: Self = Self {
+        keywords: &[],
+        symbols: &[],
+        integer: None,
+        words: Words::Reject(""),
+        line_comment: None,
+        block_comment: None,
+        word_start: ascii_word_start,
+        word_continue: ascii_word_continue,
+    };
+}
+
+/// Erros do lexer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LexError {
+    UnexpectedCharacter { character: char, span: Span },
+    /// Uma palavra que não é palavra-chave, numa linguagem sem identificadores.
+    UnknownWord { word: String, span: Span, hint: &'static str },
+    /// Um operador de vários caracteres que não terminou (`=` sem `=`).
+    UnexpectedEndOfOperator { span: Span },
+    /// Um comentário de bloco que chegou ao fim da entrada sem fechar.
+    UnterminatedComment { line: usize, span: Span },
+}
+
+impl fmt::Display for LexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnexpectedCharacter { character, span } => write!(
+                f,
+                "unexpected character `{character}` at {}..{}",
+                span.start, span.end
+            ),
+            Self::UnknownWord { word, span, hint } if hint.is_empty() => {
+                write!(f, "unknown word `{word}` at {}..{}", span.start, span.end)
+            }
+            Self::UnknownWord { word, span, hint } => write!(
+                f,
+                "unknown word `{word}` at {}..{} ({hint})",
+                span.start, span.end
+            ),
+            Self::UnexpectedEndOfOperator { span } => write!(
+                f,
+                "unexpected end of operator at {}..{}",
+                span.start, span.end
+            ),
+            Self::UnterminatedComment { line, span } => write!(
+                f,
+                "unterminated comment starting on line {line} at {}..{}",
+                span.start, span.end
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LexError {}
+
+impl Diagnostic for LexError {
+    fn message(&self) -> String {
+        match self {
+            Self::UnexpectedCharacter { character, .. } => {
+                format!("unexpected character `{character}`")
+            }
+            Self::UnknownWord { word, hint, .. } if hint.is_empty() => {
+                format!("unknown word `{word}`")
+            }
+            Self::UnknownWord { word, hint, .. } => format!("unknown word `{word}` ({hint})"),
+            Self::UnexpectedEndOfOperator { .. } => "unexpected end of operator".to_string(),
+            Self::UnterminatedComment { .. } => "unterminated comment".to_string(),
         }
     }
 
-    /// Substitui as definições no termo.
-    fn expand(&self, term: L::Term) -> L::Term {
-        self.definitions
-            .iter()
-            .fold(term, |term, (name, value)| L::substitute(&term, name, value))
+    fn position(&self) -> Position {
+        match self {
+            Self::UnexpectedCharacter { span, .. }
+            | Self::UnknownWord { span, .. }
+            | Self::UnexpectedEndOfOperator { span }
+            | Self::UnterminatedComment { span, .. } => Position::Span(*span),
+        }
     }
 
-    /// Lê `source`, que começa na posição `shift` de `whole` (para o erro
-    /// mostrar a linha e a coluna do programa inteiro), e expande as definições.
-    fn parse(&self, whole: &str, shift: usize, source: &str) -> Result<L::Term, Reply> {
-        L::parse(source)
-            .map(|term| self.expand(term))
-            .map_err(|e| Reply::error(format!("syntax error: {}", render(whole, shift, &e))))
+    /// Um comentário de bloco aberto pode ser fechado por mais texto.
+    fn is_incomplete(&self) -> bool {
+        matches!(self, Self::UnterminatedComment { .. })
     }
+}
 
-    fn evaluate(&self, whole: &str, shift: usize, source: &str) -> Reply {
-        let term = match self.parse(whole, shift, source) {
-            Ok(term) => term,
-            Err(reply) => return reply,
+/// `chars[index..]` começa com `text`?
+fn starts_with(chars: &[char], index: usize, text: &str) -> bool {
+    text.chars()
+        .enumerate()
+        .all(|(offset, c)| chars.get(index + offset) == Some(&c))
+}
+
+/// A posição de `text` em `chars[from..]`, se aparecer.
+fn find(chars: &[char], from: usize, text: &str) -> Option<usize> {
+    (from..=chars.len()).find(|&index| starts_with(chars, index, text))
+}
+
+/// Um comentário de bloco aberto: a linha e a posição do `(*`.
+type OpenComment = Option<(usize, Span)>;
+
+fn lex_line<K: Copy>(
+    spec: &LexSpec<K>,
+    line: &SourceLine,
+    out: &mut Vec<Token<K>>,
+    open: &mut OpenComment,
+) -> Result<(), LexError> {
+    let chars: Vec<char> = line.text.chars().collect();
+    // posições globais: o começo da linha no texto inteiro mais a coluna
+    let span = |from: usize, to: usize| Span::new(line.offset + from, line.offset + to);
+    let mut index = 0;
+
+    // um comentário de bloco que vem de uma linha anterior
+    if open.is_some() {
+        let Some((_, close)) = spec.block_comment else {
+            unreachable!("só há comentário aberto se a linguagem tem comentários de bloco")
         };
-
-        match execute_blocks::<L>(self.mode, &term, &self.options) {
-            Ok(blocks) => Reply::with_blocks(ReplyKind::Output, blocks),
-            Err(text) => Reply::error(text),
-        }
-    }
-
-    fn define(&mut self, whole: &str, shift: usize, name: &str, source: &str) -> Reply {
-        if !L::SUPPORTS_DEFINITIONS {
-            return Reply::error(format!(
-                "{} has no variables, so definitions are not available",
-                L::NAME
-            ));
-        }
-        if source.is_empty() {
-            return Reply::error(format!("missing term after `{name} =`"));
-        }
-
-        let term = match self.parse(whole, shift, source) {
-            Ok(term) => term,
-            Err(reply) => return reply,
-        };
-
-        let text = format!("{name} = {term}");
-        match self.definitions.iter_mut().find(|(existing, _)| existing == name) {
-            Some(entry) => entry.1 = term,
-            None => self.definitions.push((name.to_string(), term)),
-        }
-
-        Reply::info(text)
-    }
-
-    fn switch_mode(&mut self, command: Command) -> Reply {
-        match self.pick_mode(command) {
-            Ok(()) => Reply::info(format!("mode: {}", command.name())),
-            Err(message) => Reply::error(message),
-        }
-    }
-
-    fn pick_mode(&mut self, command: Command) -> Result<(), String> {
-        if !command.is_available(capabilities::<L>()) {
-            return Err(command.unavailable(L::NAME));
-        }
-        self.mode = command;
-        Ok(())
-    }
-
-    fn change_mode(&mut self, name: &str) -> Reply {
-        match Command::from_str(name) {
-            Ok(command) => self.switch_mode(command),
-            Err(message) => Reply::error(message),
-        }
-    }
-
-    fn change_fuel(&mut self, text: &str) -> Reply {
-        match text.parse::<usize>() {
-            Ok(n) if (1..=MAX_FUEL).contains(&n) => {
-                self.options.fuel = n;
-                Reply::info(format!("fuel: {n}"))
+        match find(&chars, 0, close) {
+            Some(position) => {
+                index = position + close.chars().count();
+                *open = None;
             }
-            _ => Reply::error(format!("fuel must be a number between 1 and {MAX_FUEL}")),
+            None => return Ok(()), // a linha toda é comentário
         }
     }
 
-    fn list_examples(&self) -> Reply {
-        let examples = L::examples();
-        if examples.is_empty() {
-            return Reply::info(format!("{} has no examples", L::NAME));
+    while index < chars.len() {
+        let c = chars[index];
+        let start = index;
+
+        if c.is_whitespace() {
+            index += 1;
+            continue;
         }
 
-        let mut out = String::new();
-        for (i, example) in examples.iter().enumerate() {
-            let _ = writeln!(out, "{:>2}. {}\n      {}", i + 1, example.title, example.source);
-        }
-        out.push_str("run one with `:example N`\n");
-        Reply::info(out)
-    }
-
-    fn run_example(&mut self, text: &str) -> Reply {
-        let examples = L::examples();
-        let chosen = text
-            .parse::<usize>()
-            .ok()
-            .and_then(|n| n.checked_sub(1))
-            .and_then(|i| examples.get(i));
-
-        match chosen {
-            Some(example) => {
-                let mut reply = self.submit(example.source);
-                reply.text = format!("> {}\n{}", example.source, reply.text);
-                reply
+        if let Some(comment) = spec.line_comment {
+            if starts_with(&chars, index, comment) {
+                break; // o resto da linha é comentário
             }
-            None => Reply::error(format!(
-                "no such example; use a number from 1 to {} (see :examples)",
-                examples.len()
-            )),
-        }
-    }
-
-    fn show_syntax(&self) -> Reply {
-        let blocks = syntax_blocks::<L>();
-        if blocks.is_empty() {
-            return Reply::info(format!("{} does not list its syntax", L::NAME));
-        }
-        Reply::with_blocks(ReplyKind::Info, blocks)
-    }
-
-    fn list_definitions(&self) -> Reply {
-        if self.definitions.is_empty() {
-            return Reply::info("no definitions");
-        }
-        let mut out = String::new();
-        for (name, term) in &self.definitions {
-            let _ = writeln!(out, "{name} = {term}");
-        }
-        Reply::info(out)
-    }
-
-    fn available_modes(&self) -> Vec<Command> {
-        let caps = capabilities::<L>();
-        Command::ALL.into_iter().filter(|c| c.is_available(caps)).collect()
-    }
-
-    fn help(&self) -> String {
-        let modes: Vec<_> = self.available_modes().iter().map(|c| c.name()).collect();
-        let mut out = String::new();
-
-        let _ = writeln!(out, "{}: {}", L::NAME, L::DESCRIPTION);
-        let _ = writeln!(out, "  <term>               run the term in the current mode ({})", self.mode.name());
-        let _ = writeln!(out, "  <a> ;; <b>           several statements; a statement may span lines");
-        if L::SUPPORTS_DEFINITIONS {
-            let _ = writeln!(out, "  name = <term>        define a name, usable in later lines");
-        }
-        let _ = writeln!(out, "  :mode <m>  or  :<m>  modes: {}", modes.join(", "));
-        let _ = writeln!(out, "  :fuel <n>            step limit, 1..{MAX_FUEL} (now {})", self.options.fuel);
-        if L::SUPPORTS_DEFINITIONS {
-            let _ = writeln!(out, "  :defs  :reset        list / clear definitions");
-        }
-        let _ = writeln!(out, "  :examples            list examples; `:example N` runs one");
-        let _ = writeln!(out, "  :syntax  :rules      the grammar / the inference rules (LaTeX in the terminal)");
-        let _ = writeln!(out, "  :help  :quit");
-        out
-    }
-
-    /// Uma instrução: um comando `:...`, uma definição ou um termo. `whole` é o
-    /// programa inteiro, para os erros mostrarem a posição nele.
-    fn statement(&mut self, whole: &str, statement: &Statement<'_>) -> Reply {
-        let source = statement.source;
-
-        if source.chars().count() > MAX_INPUT_CHARS {
-            return Reply::error(format!("input too long (limit: {MAX_INPUT_CHARS} characters)"));
         }
 
-        if let Some(command) = source.strip_prefix(':') {
-            return self.meta(command);
-        }
-
-        if max_nesting(source) > MAX_NESTING {
-            return Reply::error(format!("too many nested parentheses (limit: {MAX_NESTING})"));
-        }
-
-        match split_definition(source) {
-            Some((name, body)) => {
-                let shift = statement.offset + chars_before(source, body);
-                self.define(whole, shift, name, body)
-            }
-            None => self.evaluate(whole, statement.offset, source),
-        }
-    }
-
-    /// Várias instruções: cada uma mostra o que foi executado e o resultado, e
-    /// o programa para na primeira que falha.
-    fn program(&mut self, whole: &str, statements: &[Statement<'_>]) -> Reply {
-        let mut blocks = Vec::new();
-        let mut kind = ReplyKind::Info;
-        let mut quit = false;
-
-        for statement in statements {
-            let first_line = statement.source.lines().next().unwrap_or("");
-            let more = if statement.source.lines().count() > 1 { " …" } else { "" };
-            blocks.push(Block::Text(format!("> {first_line}{more}\n")));
-
-            let reply = self.statement(whole, statement);
-            quit |= reply.quit;
-
-            if reply.blocks.is_empty() {
-                let text = reply.text;
-                blocks.push(match reply.kind {
-                    ReplyKind::Error => Block::Error(text),
-                    _ => Block::Text(text),
-                });
-            } else {
-                blocks.extend(reply.blocks);
-            }
-
-            match reply.kind {
-                ReplyKind::Error => {
-                    kind = ReplyKind::Error;
-                    break;
+        if let Some((begin, close)) = spec.block_comment {
+            if starts_with(&chars, index, begin) {
+                let after = index + begin.chars().count();
+                match find(&chars, after, close) {
+                    Some(position) => {
+                        index = position + close.chars().count();
+                        continue;
+                    }
+                    None => {
+                        *open = Some((line.number, span(start, after)));
+                        return Ok(());
+                    }
                 }
-                ReplyKind::Output => kind = ReplyKind::Output,
-                ReplyKind::Info => {}
             }
         }
 
-        Reply { kind, text: blocks_to_text(&blocks), blocks, quit }
-    }
-
-    fn meta(&mut self, text: &str) -> Reply {
-        let mut words = text.split_whitespace();
-        let name = words.next().unwrap_or("");
-        let argument = words.next();
-
-        match (name, argument) {
-            ("help" | "h" | "?", _) => Reply::info(self.help()),
-            ("quit" | "q" | "exit", _) => Reply { quit: true, ..Reply::info("bye") },
-
-            ("mode", None) => Reply::info(format!("mode: {}", self.mode.name())),
-            ("mode", Some(m)) => self.change_mode(m),
-
-            ("fuel", None) => Reply::info(format!("fuel: {}", self.options.fuel)),
-            ("fuel", Some(n)) => self.change_fuel(n),
-
-            ("defs" | "definitions", _) => self.list_definitions(),
-            ("reset", _) => {
-                self.definitions.clear();
-                Reply::info("definitions cleared")
+        // Inteiro
+        if let (Some(kind), true) = (spec.integer, c.is_ascii_digit()) {
+            while index < chars.len() && chars[index].is_ascii_digit() {
+                index += 1;
             }
-
-            ("syntax", _) => self.show_syntax(),
-            ("rules", _) => Reply::with_blocks(ReplyKind::Info, rule_blocks::<L>()),
-
-            ("examples", _) => self.list_examples(),
-            ("example" | "load", Some(n)) => self.run_example(n),
-            ("example" | "load", None) => self.list_examples(),
-
-            (other, _) => match Command::from_str(other) {
-                Ok(command) => self.switch_mode(command),
-                Err(_) => Reply::error(format!("unknown command `:{other}` (try :help)")),
-            },
+            let lexeme: String = chars[start..index].iter().collect();
+            out.push(Token::new(kind, lexeme, span(start, index)));
+            continue;
         }
-    }
-}
 
-impl<L: Language> Default for Session<L> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Uma instrução de um programa: o texto e a posição dele (em `char`s) no
-/// programa inteiro.
-struct Statement<'a> {
-    source: &'a str,
-    offset: usize,
-}
-
-/// Divide o programa em instruções por `;;`, ignorando as vazias. (`;;` não faz
-/// parte da sintaxe de nenhuma linguagem, ao contrário de `;`, que o TAPL usa
-/// para sequência.)
-fn split_statements(text: &str) -> Vec<Statement<'_>> {
-    let mut statements = Vec::new();
-    let mut cursor = 0; // em bytes
-
-    for piece in text.split(";;") {
-        let source = piece.trim();
-        if !source.is_empty() {
-            let leading = piece.len() - piece.trim_start().len();
-            statements.push(Statement {
-                source,
-                offset: text[..cursor + leading].chars().count(),
-            });
-        }
-        cursor += piece.len() + 2;
-    }
-
-    statements
-}
-
-/// Quantos `char`s há em `outer` antes de `inner`, que é um pedaço de `outer`.
-fn chars_before(outer: &str, inner: &str) -> usize {
-    let byte = inner.as_ptr() as usize - outer.as_ptr() as usize;
-    outer[..byte].chars().count()
-}
-
-/// Maior profundidade de parênteses aninhados na linha.
-fn max_nesting(line: &str) -> usize {
-    let (mut depth, mut max) = (0usize, 0usize);
-    for c in line.chars() {
-        match c {
-            '(' => {
-                depth += 1;
-                max = max.max(depth);
+        // Palavra: palavra-chave ou identificador
+        if (spec.word_start)(c) {
+            while index < chars.len() && (spec.word_continue)(chars[index]) {
+                index += 1;
             }
-            ')' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    max
-}
+            let lexeme: String = chars[start..index].iter().collect();
+            let word_span = span(start, index);
 
-/// `nome = termo` (e não `==`). O termo pode ser vazio; quem define avisa.
-fn split_definition(line: &str) -> Option<(&str, &str)> {
-    let end = line
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .unwrap_or(line.len());
-    let name = &line[..end];
+            let keyword = spec
+                .keywords
+                .iter()
+                .find(|(word, _)| *word == lexeme)
+                .map(|(_, kind)| *kind);
 
-    if !name.chars().next()?.is_ascii_alphabetic() {
-        return None;
-    }
-
-    let rest = line[end..].trim_start().strip_prefix('=')?;
-    if rest.starts_with('=') {
-        return None; // `==`: um operador, não uma definição
-    }
-
-    Some((name, rest.trim()))
-}
-
-impl<L: Language> Interpreter for Session<L> {
-    fn language(&self) -> &'static str {
-        L::NAME
-    }
-
-    fn description(&self) -> &'static str {
-        L::DESCRIPTION
-    }
-
-    fn examples(&self) -> &'static [Example] {
-        L::examples()
-    }
-
-    fn supports_definitions(&self) -> bool {
-        L::SUPPORTS_DEFINITIONS
-    }
-
-    fn mode(&self) -> Command {
-        self.mode
-    }
-
-    fn set_mode(&mut self, command: Command) {
-        self.mode = command;
-    }
-
-    fn modes(&self) -> Vec<Command> {
-        self.available_modes()
-    }
-
-    fn select_mode(&mut self, command: Command) -> Result<(), String> {
-        self.pick_mode(command)
-    }
-
-    fn needs_more(&self, text: &str) -> bool {
-        let text = text.trim();
-        if text.is_empty() || text.starts_with(':') || text.ends_with(";;") {
-            return false;
+            match (keyword, spec.words) {
+                (Some(kind), _) | (None, Words::Identifier(kind)) => {
+                    out.push(Token::new(kind, lexeme, word_span));
+                }
+                (None, Words::Reject(hint)) => {
+                    return Err(LexError::UnknownWord { word: lexeme, span: word_span, hint });
+                }
+            }
+            continue;
         }
 
-        // só a última instrução pode estar incompleta
-        let Some(last) = split_statements(text).pop() else {
-            return false;
-        };
-        if last.source.starts_with(':') {
-            return false;
-        }
-
-        let source = match split_definition(last.source) {
-            Some((_, "")) => return true, // `f =` espera o termo
-            Some((_, body)) => body,
-            None => last.source,
-        };
-
-        L::parse(source).is_err_and(|e| e.is_incomplete())
-    }
-
-    fn fuel(&self) -> usize {
-        self.options.fuel
-    }
-
-    fn set_fuel(&mut self, fuel: usize) -> usize {
-        self.options.fuel = fuel.clamp(1, MAX_FUEL);
-        self.options.fuel
-    }
-
-    fn definitions(&self) -> Vec<(String, String)> {
-        self.definitions
+        // Símbolo: o mais longo que casa
+        let longest = spec
+            .symbols
             .iter()
-            .map(|(name, term)| (name.clone(), term.to_string()))
-            .collect()
-    }
+            .filter(|(symbol, _)| starts_with(&chars, index, symbol))
+            .max_by_key(|(symbol, _)| symbol.chars().count());
 
-    fn syntax(&self) -> Vec<Block> {
-        syntax_blocks::<L>()
-    }
-
-    fn rules(&self) -> Vec<Block> {
-        rule_blocks::<L>()
-    }
-
-    fn submit(&mut self, text: &str) -> Reply {
-        let text = text.trim();
-
-        if text.is_empty() {
-            return Reply::info("");
-        }
-        if text.chars().count() > MAX_PROGRAM_CHARS {
-            return Reply::error(format!("program too long (limit: {MAX_PROGRAM_CHARS} characters)"));
+        if let Some((symbol, kind)) = longest {
+            index += symbol.chars().count();
+            out.push(Token::new(*kind, *symbol, span(start, index)));
+            continue;
         }
 
-        let statements = split_statements(text);
-        match statements.len() {
-            0 => Reply::info(""),
-            1 => self.statement(text, &statements[0]),
-            n if n > MAX_STATEMENTS => {
-                Reply::error(format!("too many statements (limit: {MAX_STATEMENTS})"))
-            }
-            _ => self.program(text, &statements),
+        // Nenhum símbolo casou inteiro: se algum começa assim, o operador ficou
+        // incompleto (`=` sem o segundo `=`); senão, o caractere não é da linguagem.
+        let here = span(start, start + 1);
+        if spec.symbols.iter().any(|(symbol, _)| symbol.chars().next() == Some(c)) {
+            return Err(LexError::UnexpectedEndOfOperator { span: here });
+        }
+        return Err(LexError::UnexpectedCharacter { character: c, span: here });
+    }
+
+    Ok(())
+}
+
+/// Divide as linhas em tokens segundo `spec`.
+pub fn lex<K: Copy>(spec: &LexSpec<K>, input: &[SourceLine]) -> Result<Vec<Token<K>>, LexError> {
+    let mut tokens = Vec::new();
+    let mut open = None;
+
+    for line in input {
+        lex_line(spec, line, &mut tokens, &mut open)?;
+    }
+
+    match open {
+        Some((line, span)) => Err(LexError::UnterminatedComment { line, span }),
+        None => Ok(tokens),
+    }
+}
+
+===== src/common/frontend/mod.rs =====
+//! O front-end genérico: do texto ao termo.
+//!
+//! ```text
+//!   &str ──Scanner──▶ [SourceLine] ──lex(LexSpec)──▶ [Token<K>] ──Parser──▶ Term
+//! ```
+//!
+//! Uma linguagem nova escreve só o que é dela:
+//!
+//! 1. uma enum `K` com os tipos de token e uma [`LexSpec`] (uma tabela);
+//! 2. as funções da gramática, sobre um [`TokenStream`], com os combinadores
+//!    comuns: [`parse_binary`] (níveis de precedência, cada um com a sua
+//!    associatividade), [`parse_prefix`], [`left_chain`] (aplicação),
+//!    [`delimited`], [`delimited_list`], [`separated`] e [`many`];
+//! 3. `impl Lexer` (uma linha, chamando [`lex`]) e `impl Parser` (uma linha,
+//!    chamando [`parse_complete`]).
+//!
+//! O scanner ([`crate::common::source::LineScanner`]), os erros e a junção
+//! das três fases ([`parse_source`]) são compartilhados.
+
+mod lexer;
+mod parser;
+
+use std::fmt;
+
+use crate::common::diagnostic::{Diagnostic, Position};
+use crate::common::{Lexer, Parser, Scanner};
+
+pub use lexer::{ascii_word_continue, ascii_word_start, lex, LexError, LexSpec, Token, Words};
+pub use parser::{
+    delimited, delimited_list, left_chain, many, parse_binary, parse_complete, parse_integer,
+    parse_prefix, separated, Assoc, Level, ParseError, TokenStream,
+};
+
+/// O erro de qualquer fase do front-end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FrontendError<S, L, P> {
+    Scan(S),
+    Lex(L),
+    Parse(P),
+}
+
+impl<S: fmt::Display, L: fmt::Display, P: fmt::Display> fmt::Display for FrontendError<S, L, P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Scan(e) => write!(f, "{e}"),
+            Self::Lex(e) => write!(f, "{e}"),
+            Self::Parse(e) => write!(f, "{e}"),
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl<S, L, P> std::error::Error for FrontendError<S, L, P>
+where
+    S: fmt::Debug + fmt::Display,
+    L: fmt::Debug + fmt::Display,
+    P: fmt::Debug + fmt::Display,
+{
+}
 
-    #[test]
-    fn nesting_is_the_deepest_run_of_open_parentheses() {
-        assert_eq!(max_nesting("a b"), 0);
-        assert_eq!(max_nesting("(a (b)) (c)"), 2);
-        assert_eq!(max_nesting("((("), 3);
-        assert_eq!(max_nesting(")))(("), 2);
+impl<S: Diagnostic, L: Diagnostic, P: Diagnostic> Diagnostic for FrontendError<S, L, P> {
+    fn message(&self) -> String {
+        match self {
+            Self::Scan(e) => e.message(),
+            Self::Lex(e) => e.message(),
+            Self::Parse(e) => e.message(),
+        }
     }
 
-    #[test]
-    fn definitions_are_recognized_but_equality_is_not() {
-        assert_eq!(split_definition("id = λx:A. x"), Some(("id", "λx:A. x")));
-        assert_eq!(split_definition("id=x"), Some(("id", "x")));
-        assert_eq!(split_definition("f_1 =  "), Some(("f_1", "")));
-        assert_eq!(split_definition("true == false"), None);
-        assert_eq!(split_definition("1 = 2"), None);
-        assert_eq!(split_definition("λx:A. x"), None);
-        assert_eq!(split_definition("f x"), None);
+    fn position(&self) -> Position {
+        match self {
+            Self::Scan(e) => e.position(),
+            Self::Lex(e) => e.position(),
+            Self::Parse(e) => e.position(),
+        }
     }
+
+    fn is_incomplete(&self) -> bool {
+        match self {
+            Self::Scan(e) => e.is_incomplete(),
+            Self::Lex(e) => e.is_incomplete(),
+            Self::Parse(e) => e.is_incomplete(),
+        }
+    }
+}
+
+/// Texto → termo: roda o scanner, o lexer e o parser de uma linguagem.
+pub fn parse_source<Sc, Lx, Pr>(
+    source: &str,
+) -> Result<Pr::Term, FrontendError<Sc::Error, Lx::Error, Pr::Error>>
+where
+    Sc: Scanner,
+    Lx: Lexer,
+    Pr: Parser<Token = Lx::Token>,
+{
+    let lines = Sc::scan(source).map_err(FrontendError::Scan)?;
+    let tokens = Lx::analyze(&lines).map_err(FrontendError::Lex)?;
+    Pr::parse(&tokens).map_err(FrontendError::Parse)
+}
+
+===== src/common/frontend/parser.rs =====
+//! Peças comuns dos parsers de descida recursiva: o fluxo de tokens, os erros
+//! e uma tabela de precedência para operadores binários.
+
+use std::fmt;
+
+use crate::common::diagnostic::{Diagnostic, Position};
+use crate::common::Span;
+
+use super::lexer::Token;
+
+// =============================================================================
+// TokenStream
+// =============================================================================
+
+/// O fluxo de tokens de um parser: olha o próximo, consome, espera um tipo.
+pub struct TokenStream<'a, K> {
+    tokens: &'a [Token<K>],
+    position: usize,
+}
+
+impl<'a, K: Copy + Eq> TokenStream<'a, K> {
+    pub fn new(tokens: &'a [Token<K>]) -> Self {
+        Self { tokens, position: 0 }
+    }
+
+    /// O próximo token, sem consumi-lo.
+    pub fn peek(&self) -> Option<&'a Token<K>> {
+        self.tokens.get(self.position)
+    }
+
+    /// O tipo do próximo token.
+    pub fn peek_kind(&self) -> Option<K> {
+        self.peek().map(|token| token.kind)
+    }
+
+    /// Consome o próximo token.
+    pub fn next(&mut self) -> Option<&'a Token<K>> {
+        let token = self.tokens.get(self.position);
+        if token.is_some() {
+            self.position += 1;
+        }
+        token
+    }
+
+    /// O próximo token é do tipo `kind`?
+    pub fn at(&self, kind: K) -> bool {
+        self.peek_kind() == Some(kind)
+    }
+
+    /// O próximo token é de algum dos tipos?
+    pub fn at_any(&self, kinds: &[K]) -> bool {
+        self.peek_kind().is_some_and(|kind| kinds.contains(&kind))
+    }
+
+    /// Consome o próximo token se for do tipo `kind`.
+    pub fn eat(&mut self, kind: K) -> Option<&'a Token<K>> {
+        if self.at(kind) {
+            self.next()
+        } else {
+            None
+        }
+    }
+
+    /// O erro para o token atual, que não serve ao que o parser esperava (ou
+    /// `UnexpectedEnd`, se a entrada acabou). Não consome nada.
+    pub fn unexpected(&self) -> ParseError<K> {
+        match self.peek() {
+            Some(token) => ParseError::UnexpectedToken {
+                expected: None,
+                found: token.kind,
+                span: token.span,
+            },
+            None => ParseError::UnexpectedEnd { expected: None },
+        }
+    }
+
+    pub fn is_at_end(&self) -> bool {
+        self.position >= self.tokens.len()
+    }
+
+    pub fn position(&self) -> usize {
+        self.position
+    }
+
+    /// Consome um token do tipo esperado, ou falha dizendo o que encontrou.
+    pub fn expect(&mut self, expected: K) -> Result<Token<K>, ParseError<K>> {
+        match self.next() {
+            Some(token) if token.kind == expected => Ok(token.clone()),
+            Some(token) => Err(ParseError::UnexpectedToken {
+                expected: Some(expected),
+                found: token.kind,
+                span: token.span,
+            }),
+            None => Err(ParseError::UnexpectedEnd { expected: Some(expected) }),
+        }
+    }
+
+    /// Consome o próximo token, que não pode faltar.
+    pub fn advance(&mut self) -> Result<Token<K>, ParseError<K>> {
+        self.next()
+            .cloned()
+            .ok_or(ParseError::UnexpectedEnd { expected: None })
+    }
+}
+
+// =============================================================================
+// ParseError
+// =============================================================================
+
+/// Erros dos parsers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseError<K> {
+    /// Um token diferente do esperado foi encontrado.
+    UnexpectedToken { expected: Option<K>, found: K, span: Span },
+    /// A entrada acabou antes de terminar a expressão.
+    UnexpectedEnd { expected: Option<K> },
+    /// Restaram tokens depois da expressão principal.
+    UnexpectedTrailingToken { found: K, span: Span },
+    /// Um literal que não cabe em `i64`.
+    InvalidInteger { lexeme: String, span: Span },
+    /// Um literal acima do máximo que a linguagem aceita.
+    IntegerTooLarge { lexeme: String, span: Span, max: i64 },
+}
+
+impl<K: fmt::Debug> fmt::Display for ParseError<K> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnexpectedToken { expected: Some(expected), found, span } => write!(
+                f,
+                "expected `{expected:?}`, found `{found:?}` at {}..{}",
+                span.start, span.end
+            ),
+            Self::UnexpectedToken { expected: None, found, span } => write!(
+                f,
+                "unexpected token `{found:?}` at {}..{}",
+                span.start, span.end
+            ),
+            Self::UnexpectedEnd { expected: Some(expected) } => {
+                write!(f, "expected `{expected:?}`, found end of input")
+            }
+            Self::UnexpectedEnd { expected: None } => write!(f, "unexpected end of input"),
+            Self::UnexpectedTrailingToken { found, span } => write!(
+                f,
+                "unexpected trailing token `{found:?}` at {}..{}",
+                span.start, span.end
+            ),
+            Self::InvalidInteger { lexeme, span } => write!(
+                f,
+                "integer `{lexeme}` at {}..{} does not fit in 64 bits",
+                span.start, span.end
+            ),
+            Self::IntegerTooLarge { lexeme, span, max } => write!(
+                f,
+                "integer `{lexeme}` at {}..{} is larger than the maximum, {max}",
+                span.start, span.end
+            ),
+        }
+    }
+}
+
+impl<K: fmt::Debug> std::error::Error for ParseError<K> {}
+
+impl<K: fmt::Debug> Diagnostic for ParseError<K> {
+    fn message(&self) -> String {
+        match self {
+            Self::UnexpectedToken { expected: Some(expected), found, .. } => {
+                format!("expected `{expected:?}`, found `{found:?}`")
+            }
+            Self::UnexpectedToken { expected: None, found, .. } => {
+                format!("unexpected token `{found:?}`")
+            }
+            Self::UnexpectedEnd { expected: Some(expected) } => {
+                format!("expected `{expected:?}`, found end of input")
+            }
+            Self::UnexpectedEnd { expected: None } => "unexpected end of input".to_string(),
+            Self::UnexpectedTrailingToken { found, .. } => {
+                format!("unexpected trailing token `{found:?}`")
+            }
+            Self::InvalidInteger { lexeme, .. } => {
+                format!("integer `{lexeme}` does not fit in 64 bits")
+            }
+            Self::IntegerTooLarge { lexeme, max, .. } => {
+                format!("integer `{lexeme}` is larger than the maximum, {max}")
+            }
+        }
+    }
+
+    fn position(&self) -> Position {
+        match self {
+            Self::UnexpectedToken { span, .. }
+            | Self::UnexpectedTrailingToken { span, .. }
+            | Self::InvalidInteger { span, .. }
+            | Self::IntegerTooLarge { span, .. } => Position::Span(*span),
+            Self::UnexpectedEnd { .. } => Position::EndOfInput,
+        }
+    }
+
+    /// A entrada acabou no meio de uma construção: mais texto poderia completá-la.
+    fn is_incomplete(&self) -> bool {
+        matches!(self, Self::UnexpectedEnd { .. })
+    }
+}
+
+// =============================================================================
+// Ajudantes
+// =============================================================================
+
+/// Roda `parse` sobre os tokens e exige que não sobre nenhum.
+pub fn parse_complete<K, T>(
+    tokens: &[Token<K>],
+    parse: impl FnOnce(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+) -> Result<T, ParseError<K>>
+where
+    K: Copy + Eq,
+{
+    let mut stream = TokenStream::new(tokens);
+    let value = parse(&mut stream)?;
+
+    match stream.peek() {
+        Some(token) => Err(ParseError::UnexpectedTrailingToken {
+            found: token.kind,
+            span: token.span,
+        }),
+        None => Ok(value),
+    }
+}
+
+/// Um literal inteiro: o lexema vira `i64`, ou falha com `InvalidInteger`.
+pub fn parse_integer<K>(token: &Token<K>) -> Result<i64, ParseError<K>> {
+    token.lexeme.parse::<i64>().map_err(|_| ParseError::InvalidInteger {
+        lexeme: token.lexeme.clone(),
+        span: token.span,
+    })
+}
+
+// =============================================================================
+// Operadores binários
+// =============================================================================
+
+/// Como operadores do mesmo nível se agrupam.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assoc {
+    /// `a - b - c` é `(a - b) - c`.
+    Left,
+    /// `a -> b -> c` é `a -> (b -> c)`.
+    Right,
+    /// `a < b < c` é um erro.
+    Non,
+}
+
+/// Um nível de precedência: operadores que se agrupam do mesmo modo.
+#[derive(Debug, Clone, Copy)]
+pub struct Level<K: 'static, O: 'static> {
+    pub operators: &'static [(K, O)],
+    pub assoc: Assoc,
+}
+
+impl<K, O> Level<K, O> {
+    pub const fn left(operators: &'static [(K, O)]) -> Self {
+        Self { operators, assoc: Assoc::Left }
+    }
+
+    pub const fn right(operators: &'static [(K, O)]) -> Self {
+        Self { operators, assoc: Assoc::Right }
+    }
+
+    pub const fn non(operators: &'static [(K, O)]) -> Self {
+        Self { operators, assoc: Assoc::Non }
+    }
+}
+
+fn operator_at<K: Copy + Eq, O: Copy>(stream: &TokenStream<'_, K>, level: &Level<K, O>) -> Option<O> {
+    let kind = stream.peek_kind()?;
+    level
+        .operators
+        .iter()
+        .find(|(token, _)| *token == kind)
+        .map(|(_, op)| *op)
+}
+
+/// Operadores binários por níveis de precedência, do mais fraco (índice 0) ao
+/// mais forte, cada nível com a sua associatividade.
+///
+/// ```ignore
+/// const LEVELS: &[Level<Kind, Op>] = &[
+///     Level::left(&[(Kind::Or, Op::Or)]),
+///     Level::non(&[(Kind::Lt, Op::Lt)]),
+///     Level::left(&[(Kind::Plus, Op::Add), (Kind::Minus, Op::Sub)]),
+///     Level::right(&[(Kind::Cons, Op::Cons)]),
+/// ];
+/// parse_binary(stream, LEVELS, &Self::parse_primary, &Term::binary)
+/// ```
+///
+/// `operand` lê o operando mais forte (o que está abaixo do último nível) e
+/// `combine` monta o nó de um operador.
+pub fn parse_binary<K, O, T>(
+    stream: &mut TokenStream<'_, K>,
+    levels: &[Level<K, O>],
+    operand: &dyn Fn(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+    combine: &dyn Fn(O, T, T) -> T,
+) -> Result<T, ParseError<K>>
+where
+    K: Copy + Eq,
+    O: Copy,
+{
+    climb(stream, levels, 0, operand, combine)
+}
+
+fn climb<K, O, T>(
+    stream: &mut TokenStream<'_, K>,
+    levels: &[Level<K, O>],
+    index: usize,
+    operand: &dyn Fn(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+    combine: &dyn Fn(O, T, T) -> T,
+) -> Result<T, ParseError<K>>
+where
+    K: Copy + Eq,
+    O: Copy,
+{
+    let Some(level) = levels.get(index) else {
+        return operand(stream);
+    };
+
+    let mut lhs = climb(stream, levels, index + 1, operand, combine)?;
+
+    match level.assoc {
+        Assoc::Left => {
+            while let Some(op) = operator_at(stream, level) {
+                stream.next();
+                let rhs = climb(stream, levels, index + 1, operand, combine)?;
+                lhs = combine(op, lhs, rhs);
+            }
+            Ok(lhs)
+        }
+
+        Assoc::Right => match operator_at(stream, level) {
+            Some(op) => {
+                stream.next();
+                // o lado direito é do mesmo nível: `a -> (b -> c)`
+                let rhs = climb(stream, levels, index, operand, combine)?;
+                Ok(combine(op, lhs, rhs))
+            }
+            None => Ok(lhs),
+        },
+
+        Assoc::Non => match operator_at(stream, level) {
+            Some(op) => {
+                stream.next();
+                let rhs = climb(stream, levels, index + 1, operand, combine)?;
+                if operator_at(stream, level).is_some() {
+                    return Err(stream.unexpected()); // `a < b < c`
+                }
+                Ok(combine(op, lhs, rhs))
+            }
+            None => Ok(lhs),
+        },
+    }
+}
+
+/// Operadores prefixos: `prefix* operando`, aplicados de dentro para fora
+/// (`succ succ 0` é `succ (succ 0)`).
+pub fn parse_prefix<K, O, T>(
+    stream: &mut TokenStream<'_, K>,
+    prefixes: &[(K, O)],
+    operand: &dyn Fn(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+    apply: &dyn Fn(O, T) -> T,
+) -> Result<T, ParseError<K>>
+where
+    K: Copy + Eq,
+    O: Copy,
+{
+    let mut operators = Vec::new();
+    while let Some(op) = stream.peek_kind().and_then(|kind| {
+        prefixes
+            .iter()
+            .find(|(token, _)| *token == kind)
+            .map(|(_, op)| *op)
+    }) {
+        stream.next();
+        operators.push(op);
+    }
+
+    let mut value = operand(stream)?;
+    for op in operators.into_iter().rev() {
+        value = apply(op, value);
+    }
+    Ok(value)
+}
+
+// =============================================================================
+// Combinadores
+// =============================================================================
+
+/// `open inner close`: um grupo entre delimitadores, como `( termo )`.
+pub fn delimited<K, T>(
+    stream: &mut TokenStream<'_, K>,
+    open: K,
+    close: K,
+    inner: impl FnOnce(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+) -> Result<T, ParseError<K>>
+where
+    K: Copy + Eq,
+{
+    stream.expect(open)?;
+    let value = inner(stream)?;
+    stream.expect(close)?;
+    Ok(value)
+}
+
+/// `item (separator item)*`: pelo menos um item.
+pub fn separated<K, T>(
+    stream: &mut TokenStream<'_, K>,
+    separator: K,
+    mut item: impl FnMut(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+) -> Result<Vec<T>, ParseError<K>>
+where
+    K: Copy + Eq,
+{
+    let mut items = vec![item(stream)?];
+    while stream.eat(separator).is_some() {
+        items.push(item(stream)?);
+    }
+    Ok(items)
+}
+
+/// `open (item (separator item)*)? close`: uma lista, possivelmente vazia,
+/// como `{a, b}` ou `()`.
+pub fn delimited_list<K, T>(
+    stream: &mut TokenStream<'_, K>,
+    open: K,
+    close: K,
+    separator: K,
+    item: impl FnMut(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+) -> Result<Vec<T>, ParseError<K>>
+where
+    K: Copy + Eq,
+{
+    stream.expect(open)?;
+    if stream.eat(close).is_some() {
+        return Ok(Vec::new());
+    }
+
+    let items = separated(stream, separator, item)?;
+    stream.expect(close)?;
+    Ok(items)
+}
+
+/// `item*`: itens enquanto o próximo token for de algum dos tipos `starts`.
+pub fn many<K, T>(
+    stream: &mut TokenStream<'_, K>,
+    starts: &[K],
+    mut item: impl FnMut(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+) -> Result<Vec<T>, ParseError<K>>
+where
+    K: Copy + Eq,
+{
+    let mut items = Vec::new();
+    while stream.at_any(starts) {
+        items.push(item(stream)?);
+    }
+    Ok(items)
+}
+
+/// `operando operando*`, associado à esquerda: a aplicação `f x y` é
+/// `(f x) y`. Continua enquanto o próximo token começar um operando (`starts`).
+pub fn left_chain<K, T>(
+    stream: &mut TokenStream<'_, K>,
+    starts: &[K],
+    operand: &dyn Fn(&mut TokenStream<'_, K>) -> Result<T, ParseError<K>>,
+    combine: &dyn Fn(T, T) -> T,
+) -> Result<T, ParseError<K>>
+where
+    K: Copy + Eq,
+{
+    let mut lhs = operand(stream)?;
+    while stream.at_any(starts) {
+        let rhs = operand(stream)?;
+        lhs = combine(lhs, rhs);
+    }
+    Ok(lhs)
+}
+
+===== src/common/syntax.rs =====
+//! Binders como serviço.
+//!
+//! Variáveis livres, substituição sem captura e α-equivalência dependem só
+//! de *como o termo se liga*, não de que construções ele tem. Uma linguagem
+//! descreve isso uma vez, com [`Syntax`] (quais são os filhos, qual nó liga
+//! um nome e em quais filhos), e ganha os três serviços de graça.
+//!
+//! ```text
+//! λx. body            binder: x, escopo: [0]
+//! let x = e1 in e2    binder: x, escopo: [1]   (e1 fica fora do escopo)
+//! f a                 sem binder
+//! ```
+//!
+//! Estender uma linguagem com `let`, pares, registros ou variants passa a ser
+//! só declarar `children`, `rebuild` e `binder` para a construção nova.
+
+use std::collections::BTreeSet;
+
+/// Um nó que liga `name` nos filhos `scope` (índices em `children`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Binder<'a> {
+    pub name: &'a str,
+    pub scope: &'static [usize],
+}
+
+/// Termos com variáveis nomeadas e binders.
+pub trait Syntax: Sized + Clone {
+    /// O nome, se este nó é uma variável.
+    fn as_var(&self) -> Option<&str>;
+
+    /// Uma variável chamada `name` (usada ao renomear binders).
+    fn var(name: String) -> Self;
+
+    /// Os filhos, na ordem do texto.
+    fn children(&self) -> Vec<&Self>;
+
+    /// O nó que liga um nome, se houver.
+    fn binder(&self) -> Option<Binder<'_>>;
+
+    /// Este nó com novos filhos (mesmo número e ordem que `children`). Se o
+    /// nó liga um nome, `binder` traz o nome a usar (possivelmente
+    /// renomeado); caso contrário é `None`. Anotações (tipos, por exemplo)
+    /// são mantidas.
+    fn rebuild(&self, binder: Option<String>, children: Vec<Self>) -> Self;
+
+    /// Mesma construção e mesmas anotações, ignorando nomes ligados e filhos.
+    /// Variáveis nunca são do mesmo nó que não variáveis; duas variáveis
+    /// são comparadas por `alpha_eq`, não aqui.
+    fn same_node(&self, other: &Self) -> bool;
+
+    /// Variáveis livres.
+    fn free_vars(&self) -> BTreeSet<String> {
+        if let Some(name) = self.as_var() {
+            return BTreeSet::from([name.to_string()]);
+        }
+        let binder = self.binder();
+        let mut vars = BTreeSet::new();
+        for (i, child) in self.children().into_iter().enumerate() {
+            let mut inner = child.free_vars();
+            if let Some(b) = binder {
+                if b.scope.contains(&i) {
+                    inner.remove(b.name);
+                }
+            }
+            vars.extend(inner);
+        }
+        vars
+    }
+
+    /// `[name ↦ replacement] self`, evitando captura: se um binder
+    /// capturaria uma variável livre de `replacement`, ele é renomeado.
+    fn substitute(&self, name: &str, replacement: &Self) -> Self {
+        if let Some(x) = self.as_var() {
+            return if x == name { replacement.clone() } else { self.clone() };
+        }
+        let kids = self.children();
+
+        let Some(binder) = self.binder() else {
+            let children = kids.iter().map(|k| k.substitute(name, replacement)).collect();
+            return self.rebuild(None, children);
+        };
+        let in_scope = |i: usize| binder.scope.contains(&i);
+
+        // `name` está sombreado, ou nem ocorre livre no escopo: só o que
+        // está fora do escopo muda.
+        let active = binder.name != name
+            && binder.scope.iter().any(|&i| kids[i].free_vars().contains(name));
+        if !active {
+            let children = kids
+                .iter()
+                .enumerate()
+                .map(|(i, k)| if in_scope(i) { (*k).clone() } else { k.substitute(name, replacement) })
+                .collect();
+            return self.rebuild(Some(binder.name.to_string()), children);
+        }
+
+        let replacement_vars = replacement.free_vars();
+        if replacement_vars.contains(binder.name) {
+            // renomeia o binder para um nome que não colida com nada
+            let mut avoid = replacement_vars;
+            for &i in binder.scope {
+                avoid.extend(kids[i].free_vars());
+            }
+            avoid.insert(name.to_string());
+
+            let fresh = fresh_name(binder.name, &avoid);
+            let renamed = Self::var(fresh.clone());
+            let children = kids
+                .iter()
+                .enumerate()
+                .map(|(i, k)| {
+                    if in_scope(i) {
+                        k.substitute(binder.name, &renamed).substitute(name, replacement)
+                    } else {
+                        k.substitute(name, replacement)
+                    }
+                })
+                .collect();
+            self.rebuild(Some(fresh), children)
+        } else {
+            let children = kids.iter().map(|k| k.substitute(name, replacement)).collect();
+            self.rebuild(Some(binder.name.to_string()), children)
+        }
+    }
+
+    /// Igualdade módulo renomeação de variáveis ligadas (α-equivalência).
+    fn alpha_eq(&self, other: &Self) -> bool {
+        alpha_eq_in(self, other, &mut Vec::new(), &mut Vec::new())
+    }
+}
+
+fn alpha_eq_in<T: Syntax>(a: &T, b: &T, env_a: &mut Vec<String>, env_b: &mut Vec<String>) -> bool {
+    match (a.as_var(), b.as_var()) {
+        (Some(x), Some(y)) => {
+            let i = env_a.iter().rposition(|n| n == x);
+            let j = env_b.iter().rposition(|n| n == y);
+            match (i, j) {
+                (Some(i), Some(j)) => i == j,
+                (None, None) => x == y,
+                _ => false,
+            }
+        }
+        (Some(_), None) | (None, Some(_)) => false,
+        (None, None) => {
+            if !a.same_node(b) {
+                return false;
+            }
+            let (ka, kb) = (a.children(), b.children());
+            if ka.len() != kb.len() {
+                return false;
+            }
+            let (ba, bb) = (a.binder(), b.binder());
+            ka.iter().zip(&kb).enumerate().all(|(i, (x, y))| {
+                let bound = match (ba, bb) {
+                    (Some(p), Some(q)) => p.scope.contains(&i) && q.scope.contains(&i),
+                    _ => false,
+                };
+                if bound {
+                    env_a.push(ba.expect("bound").name.to_string());
+                    env_b.push(bb.expect("bound").name.to_string());
+                }
+                let equal = alpha_eq_in(*x, *y, env_a, env_b);
+                if bound {
+                    env_a.pop();
+                    env_b.pop();
+                }
+                equal
+            })
+        }
+    }
+}
+
+/// `base1`, `base2`, ... o primeiro que não está em `avoid`.
+pub fn fresh_name(base: &str, avoid: &BTreeSet<String>) -> String {
+    (1..)
+        .map(|n| format!("{base}{n}"))
+        .find(|candidate| !avoid.contains(candidate))
+        .expect("infinite iterator")
 }
 
 ===== src/common/report.rs =====
@@ -6409,10 +5771,25 @@ fn syntax_diagnostic<L: Language>(source: &str, error: &L::SyntaxError) -> Json 
 }
 
 /// O relatório completo de `source` em JSON (ver o formato no topo do módulo).
+fn family_json<L: Language>() -> Json {
+    let axes = L::AXES.iter().map(|a| {
+        Json::object([
+            ("axis", Json::string(a.axis)),
+            ("value", Json::string(a.value)),
+        ])
+    });
+    Json::object([
+        ("id", Json::string(L::FAMILY)),
+        ("title", Json::string(L::FAMILY_TITLE)),
+        ("axes", Json::array(axes)),
+    ])
+}
+
 pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
     let caps = capabilities::<L>();
     let mut fields: Vec<(&str, Json)> = vec![
         ("language", Json::string(L::NAME)),
+        ("family", family_json::<L>()),
         ("source", Json::string(source)),
         (
             "capabilities",
@@ -6703,1073 +6080,538 @@ fn config_json(config: &Config) -> Json {
     ])
 }
 
-===== src/common/document.rs =====
-//! Documentos de saída: uma resposta do interpretador como uma lista de blocos.
-//!
-//! O terminal imprime o `text` de cada bloco; a página web renderiza os blocos
-//! `Math` com o KaTeX (`web`) e oferece o LaTeX para `pdflatex` (`tex`).
-
-/// Um pedaço da resposta do interpretador.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Block {
-    /// Um título de seção (`type`, `small-step`, ...).
-    Heading(String),
-    /// Texto pré-formatado (código de máquina, traces da máquina, leis).
-    Text(String),
-    /// Um erro de um estágio (`type error: ...`).
-    Error(String),
-    /// Uma fórmula, com três visões.
-    Math {
-        /// A versão em texto puro (o que o terminal imprime).
-        text: String,
-        /// LaTeX para o KaTeX, que não tem `mathpartir` nem `\textsc`.
-        web: String,
-        /// LaTeX para `pdflatex` (`mathpartir`).
-        tex: String,
-    },
-}
-
-impl Block {
-    pub fn math(text: impl Into<String>, web: impl Into<String>, tex: impl Into<String>) -> Self {
-        Block::Math { text: text.into(), web: web.into(), tex: tex.into() }
-    }
-
-    /// `"heading"`, `"text"`, `"error"` ou `"math"`.
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Block::Heading(_) => "heading",
-            Block::Text(_) => "text",
-            Block::Error(_) => "error",
-            Block::Math { .. } => "math",
-        }
-    }
-
-    pub fn text(&self) -> &str {
-        match self {
-            Block::Heading(text) | Block::Text(text) | Block::Error(text) => text,
-            Block::Math { text, .. } => text,
-        }
-    }
-
-    /// O LaTeX para o KaTeX; vazio fora dos blocos `Math`.
-    pub fn web(&self) -> &str {
-        match self {
-            Block::Math { web, .. } => web,
-            _ => "",
-        }
-    }
-
-    /// O LaTeX para `pdflatex`; vazio fora dos blocos `Math`.
-    pub fn tex(&self) -> &str {
-        match self {
-            Block::Math { tex, .. } => tex,
-            _ => "",
-        }
-    }
-}
-
-/// Os blocos como texto, no formato do terminal: cada título abre uma seção
-/// (`== título ==`), e uma linha em branco separa as seções.
-pub fn blocks_to_text(blocks: &[Block]) -> String {
-    let mut out = String::new();
-    let mut in_section = false;
-
-    for block in blocks {
-        match block {
-            Block::Heading(title) => {
-                if in_section {
-                    out.push('\n');
-                }
-                in_section = true;
-                out.push_str(&format!("== {title} ==\n"));
-            }
-            other => {
-                out.push_str(other.text());
-                if !out.ends_with('\n') {
-                    out.push('\n');
-                }
-            }
-        }
-    }
-
-    if in_section {
-        out.push('\n');
-    }
-    out
-}
-
-===== src/common/latex.rs =====
-//! Geração de LaTeX.
-//!
-//! O trait [`ToLatex`] e funções auxiliares para regras de inferência.
-//! As árvores de derivação usam o pacote `mathpartir`
-//! (`\usepackage{mathpartir}`), cujo `\inferrule*` aninha naturalmente.
-
-/// Tipos que sabem se escrever em LaTeX (modo matemático).
-pub trait ToLatex {
-    fn to_latex(&self) -> String;
-}
-
-impl<T: ToLatex + ?Sized> ToLatex for &T {
-    fn to_latex(&self) -> String {
-        (**self).to_latex()
-    }
-}
-
-impl<T: ToLatex + ?Sized> ToLatex for Box<T> {
-    fn to_latex(&self) -> String {
-        (**self).to_latex()
-    }
-}
-
-/// Escapa os caracteres especiais de LaTeX que podem aparecer em nomes.
-pub fn escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(c, '_' | '&' | '%' | '$' | '#' | '{' | '}') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// Um identificador em modo matemático: `x` fica `x`; `foo_1` fica
-/// `\mathit{foo\_1}` (senão o LaTeX o leria como `f·o·o` em itálico).
-pub fn ident(name: &str) -> String {
-    if name.chars().count() == 1 {
-        escape(name)
-    } else {
-        format!(r"\mathit{{{}}}", escape(name))
-    }
-}
-
-/// Uma regra de inferência: `premissas / conclusão`, com o nome à direita.
-/// As premissas são separadas por `\\` (convenção do `mathpartir`);
-/// sem premissas, produz um axioma.
-pub fn inference(premises: &[String], conclusion: &str, label: &str) -> String {
-    format!(
-        r"\inferrule*[right={}]{{{}}}{{{}}}",
-        label,
-        premises.join(r" \\ "),
-        conclusion
-    )
-}
-
-// -----------------------------------------------------------------------------
-// KaTeX
-// -----------------------------------------------------------------------------
-//
-// O KaTeX não tem `mathpartir` (`\inferrule*`) nem `\textsc`. Para o navegador,
-// uma regra é um `\dfrac` (as derivações aninham por recursão) e o nome da
-// regra vai à direita da barra, em `\text`.
-
-/// O nome de uma regra, à direita da barra de inferência.
-pub fn web_label(name: &str) -> String {
-    format!(r"\text{{\small {name}}}")
-}
-
-/// Uma regra de inferência para o KaTeX: `premissas / conclusão`, com o rótulo
-/// à direita. As premissas ficam lado a lado; sem premissas é um axioma.
-pub fn web_inference(premises: &[String], conclusion: &str, label: &str) -> String {
-    let numerator = if premises.is_empty() {
-        r"\vphantom{X}".to_string()
-    } else {
-        premises.join(r" \qquad ")
-    };
-    format!(r"\dfrac{{{numerator}}}{{{conclusion}}}\ {label}")
-}
-
-/// Documento mínimo compilável com `pdflatex`, útil para conferir a saída.
-pub fn standalone_document(body: &str) -> String {
-    format!(
-        "\\documentclass[border=8pt]{{standalone}}\n\
-         \\usepackage{{amsmath,amssymb,mathpartir}}\n\
-         \\begin{{document}}\n$\\displaystyle\n{body}\n$\n\\end{{document}}\n"
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escapes_special_characters() {
-        assert_eq!(escape("a_b&c"), r"a\_b\&c");
-    }
-
-    #[test]
-    fn single_letters_stay_plain() {
-        assert_eq!(ident("x"), "x");
-        assert_eq!(ident("foo_1"), r"\mathit{foo\_1}");
-    }
-
-    #[test]
-    fn axiom_has_empty_premises() {
-        assert_eq!(
-            inference(&[], "a", r"\textsc{R}"),
-            r"\inferrule*[right=\textsc{R}]{}{a}"
-        );
-    }
-
-    #[test]
-    fn premises_are_separated_by_double_backslash() {
-        let p = vec!["p".to_string(), "q".to_string()];
-        assert_eq!(inference(&p, "c", "L"), r"\inferrule*[right=L]{p \\ q}{c}");
-    }
-
-    #[test]
-    fn standalone_wraps_the_body() {
-        let doc = standalone_document("BODY");
-        assert!(doc.contains("mathpartir") && doc.contains("BODY"));
-    }
-}
-
-===== src/common/syntax.rs =====
-//! Binders como serviço.
-//!
-//! Variáveis livres, substituição sem captura e α-equivalência dependem só
-//! de *como o termo se liga*, não de que construções ele tem. Uma linguagem
-//! descreve isso uma vez, com [`Syntax`] (quais são os filhos, qual nó liga
-//! um nome e em quais filhos), e ganha os três serviços de graça.
-//!
-//! ```text
-//! λx. body            binder: x, escopo: [0]
-//! let x = e1 in e2    binder: x, escopo: [1]   (e1 fica fora do escopo)
-//! f a                 sem binder
-//! ```
-//!
-//! Estender uma linguagem com `let`, pares, registros ou variants passa a ser
-//! só declarar `children`, `rebuild` e `binder` para a construção nova.
+===== src/lambda/terms.rs =====
+//! Termos de `lambda` (TAPL, fig. 5-3): `t ::= x | λx. t | t t`.
 
 use std::collections::BTreeSet;
-
-/// Um nó que liga `name` nos filhos `scope` (índices em `children`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Binder<'a> {
-    pub name: &'a str,
-    pub scope: &'static [usize],
-}
-
-/// Termos com variáveis nomeadas e binders.
-pub trait Syntax: Sized + Clone {
-    /// O nome, se este nó é uma variável.
-    fn as_var(&self) -> Option<&str>;
-
-    /// Uma variável chamada `name` (usada ao renomear binders).
-    fn var(name: String) -> Self;
-
-    /// Os filhos, na ordem do texto.
-    fn children(&self) -> Vec<&Self>;
-
-    /// O nó que liga um nome, se houver.
-    fn binder(&self) -> Option<Binder<'_>>;
-
-    /// Este nó com novos filhos (mesmo número e ordem que `children`). Se o
-    /// nó liga um nome, `binder` traz o nome a usar (possivelmente
-    /// renomeado); caso contrário é `None`. Anotações (tipos, por exemplo)
-    /// são mantidas.
-    fn rebuild(&self, binder: Option<String>, children: Vec<Self>) -> Self;
-
-    /// Mesma construção e mesmas anotações, ignorando nomes ligados e filhos.
-    /// Variáveis nunca são do mesmo nó que não variáveis; duas variáveis
-    /// são comparadas por `alpha_eq`, não aqui.
-    fn same_node(&self, other: &Self) -> bool;
-
-    /// Variáveis livres.
-    fn free_vars(&self) -> BTreeSet<String> {
-        if let Some(name) = self.as_var() {
-            return BTreeSet::from([name.to_string()]);
-        }
-        let binder = self.binder();
-        let mut vars = BTreeSet::new();
-        for (i, child) in self.children().into_iter().enumerate() {
-            let mut inner = child.free_vars();
-            if let Some(b) = binder {
-                if b.scope.contains(&i) {
-                    inner.remove(b.name);
-                }
-            }
-            vars.extend(inner);
-        }
-        vars
-    }
-
-    /// `[name ↦ replacement] self`, evitando captura: se um binder
-    /// capturaria uma variável livre de `replacement`, ele é renomeado.
-    fn substitute(&self, name: &str, replacement: &Self) -> Self {
-        if let Some(x) = self.as_var() {
-            return if x == name { replacement.clone() } else { self.clone() };
-        }
-        let kids = self.children();
-
-        let Some(binder) = self.binder() else {
-            let children = kids.iter().map(|k| k.substitute(name, replacement)).collect();
-            return self.rebuild(None, children);
-        };
-        let in_scope = |i: usize| binder.scope.contains(&i);
-
-        // `name` está sombreado, ou nem ocorre livre no escopo: só o que
-        // está fora do escopo muda.
-        let active = binder.name != name
-            && binder.scope.iter().any(|&i| kids[i].free_vars().contains(name));
-        if !active {
-            let children = kids
-                .iter()
-                .enumerate()
-                .map(|(i, k)| if in_scope(i) { (*k).clone() } else { k.substitute(name, replacement) })
-                .collect();
-            return self.rebuild(Some(binder.name.to_string()), children);
-        }
-
-        let replacement_vars = replacement.free_vars();
-        if replacement_vars.contains(binder.name) {
-            // renomeia o binder para um nome que não colida com nada
-            let mut avoid = replacement_vars;
-            for &i in binder.scope {
-                avoid.extend(kids[i].free_vars());
-            }
-            avoid.insert(name.to_string());
-
-            let fresh = fresh_name(binder.name, &avoid);
-            let renamed = Self::var(fresh.clone());
-            let children = kids
-                .iter()
-                .enumerate()
-                .map(|(i, k)| {
-                    if in_scope(i) {
-                        k.substitute(binder.name, &renamed).substitute(name, replacement)
-                    } else {
-                        k.substitute(name, replacement)
-                    }
-                })
-                .collect();
-            self.rebuild(Some(fresh), children)
-        } else {
-            let children = kids.iter().map(|k| k.substitute(name, replacement)).collect();
-            self.rebuild(Some(binder.name.to_string()), children)
-        }
-    }
-
-    /// Igualdade módulo renomeação de variáveis ligadas (α-equivalência).
-    fn alpha_eq(&self, other: &Self) -> bool {
-        alpha_eq_in(self, other, &mut Vec::new(), &mut Vec::new())
-    }
-}
-
-fn alpha_eq_in<T: Syntax>(a: &T, b: &T, env_a: &mut Vec<String>, env_b: &mut Vec<String>) -> bool {
-    match (a.as_var(), b.as_var()) {
-        (Some(x), Some(y)) => {
-            let i = env_a.iter().rposition(|n| n == x);
-            let j = env_b.iter().rposition(|n| n == y);
-            match (i, j) {
-                (Some(i), Some(j)) => i == j,
-                (None, None) => x == y,
-                _ => false,
-            }
-        }
-        (Some(_), None) | (None, Some(_)) => false,
-        (None, None) => {
-            if !a.same_node(b) {
-                return false;
-            }
-            let (ka, kb) = (a.children(), b.children());
-            if ka.len() != kb.len() {
-                return false;
-            }
-            let (ba, bb) = (a.binder(), b.binder());
-            ka.iter().zip(&kb).enumerate().all(|(i, (x, y))| {
-                let bound = match (ba, bb) {
-                    (Some(p), Some(q)) => p.scope.contains(&i) && q.scope.contains(&i),
-                    _ => false,
-                };
-                if bound {
-                    env_a.push(ba.expect("bound").name.to_string());
-                    env_b.push(bb.expect("bound").name.to_string());
-                }
-                let equal = alpha_eq_in(*x, *y, env_a, env_b);
-                if bound {
-                    env_a.pop();
-                    env_b.pop();
-                }
-                equal
-            })
-        }
-    }
-}
-
-/// `base1`, `base2`, ... o primeiro que não está em `avoid`.
-pub fn fresh_name(base: &str, avoid: &BTreeSet<String>) -> String {
-    (1..)
-        .map(|n| format!("{base}{n}"))
-        .find(|candidate| !avoid.contains(candidate))
-        .expect("infinite iterator")
-}
-
-===== src/arith/mod.rs =====
-//! Aritmética (TAPL, caps. 3 e 8): duas linguagens e uma família de variantes.
-//!
-//! * [`integer`]: inteiros de 64 bits e booleanos, com `+ - * < == && ||` e
-//!   `if`. É a linguagem `arith`.
-//! * [`natural`]: a aritmética do livro, com `true`, `false`, `0`, `succ`,
-//!   `pred`, `iszero` e `if`, mais as extensões `not` e `+ - * < == && ||`
-//!   sobre naturais. Uma família de linguagens, escolhida por
-//!   [`Variant`](natural::Variant): `untyped-arith`, `typed-arith`,
-//!   `arith-extensions` e as suas ordens de avaliação.
-//! * [`operator`]: o que as duas compartilham, os operadores binários.
-//!
-//! As duas não compartilham o termo: um numeral do livro é uma cadeia de
-//! `succ`, e um inteiro é um literal de máquina; imprimem, tipam e reduzem de
-//! formas diferentes.
-
-pub mod integer;
-pub mod natural;
-pub mod operator;
-
-pub use integer::Arith;
-pub use natural::{
-    ArithExtensions, ArithExtensionsMixed, ArithExtensionsRtl, Family, TypedArith, UntypedArith,
-};
-pub use operator::BinaryOp;
-
-===== src/arith/operator.rs =====
-//! Os operadores binários, compartilhados pelas duas linguagens de `arith`.
-//!
-//! Os inteiros de 64 bits ([`integer`](super::integer)) e os naturais do
-//! livro ([`natural`](super::natural)) têm os mesmos sete operadores, com o
-//! mesmo símbolo, a mesma notação em LaTeX e a mesma precedência. O que muda
-//! é o *significado*: a soma de inteiros dá a volta em 64 bits, a de naturais
-//! satura. Por isso o enum e o que é só sintaxe moram aqui, e cada linguagem
-//! acrescenta a sua tabela de casos (`impl BinaryOp` em `values.rs` e em
-//! `natural/terms.rs`).
-
 use std::fmt;
 
-use crate::common::ToLatex;
+use crate::common::outline::Outline;
 
+use crate::common::semantics::substitution::NamedSubstitutionTerm;
+use crate::common::syntax::{Binder, Syntax};
+
+/// As construções com mais de um filho, para as
+/// [relações de ordem](crate::common::semantics::OrderPolicy): na aplicação,
+/// o filho 0 é a função e o filho 1, o argumento.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BinaryOp {
-    Add,
-    Sub,
-    Mul,
-    LessThan,
-    Equal,
-    And,
-    Or,
+pub enum Construct {
+    App,
 }
 
-impl BinaryOp {
-    /// Todos os operadores, na ordem em que aparecem na gramática.
-    pub const ALL: [BinaryOp; 7] = [
-        Self::Add,
-        Self::Sub,
-        Self::Mul,
-        Self::LessThan,
-        Self::Equal,
-        Self::And,
-        Self::Or,
-    ];
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Term {
+    /// `x`
+    Var(String),
+    /// `λx. body`
+    Lambda { param: String, body: Box<Term> },
+    /// `f x`
+    App { func: Box<Term>, arg: Box<Term> },
+}
 
-    pub fn symbol(self) -> &'static str {
+impl Term {
+    pub fn variable(name: impl Into<String>) -> Self {
+        Self::Var(name.into())
+    }
+
+    pub fn lambda(param: impl Into<String>, body: Term) -> Self {
+        Self::Lambda { param: param.into(), body: Box::new(body) }
+    }
+
+    pub fn app(func: Term, arg: Term) -> Self {
+        Self::App { func: Box::new(func), arg: Box::new(arg) }
+    }
+
+    /// Os valores do call-by-value e do call-by-name: as abstrações.
+    pub fn is_value(&self) -> bool {
+        matches!(self, Term::Lambda { .. })
+    }
+
+    /// Variáveis livres (ver [`Syntax::free_vars`]).
+    pub fn free_vars(&self) -> BTreeSet<String> {
+        Syntax::free_vars(self)
+    }
+
+    /// `[name ↦ replacement] self`, sem captura (ver [`Syntax::substitute`]).
+    pub fn substitute(&self, name: &str, replacement: &Term) -> Term {
+        Syntax::substitute(self, name, replacement)
+    }
+
+    /// Igualdade módulo renomeação de variáveis ligadas (ver [`Syntax::alpha_eq`]).
+    pub fn alpha_eq(&self, other: &Term) -> bool {
+        Syntax::alpha_eq(self, other)
+    }
+}
+
+impl Syntax for Term {
+    fn as_var(&self) -> Option<&str> {
         match self {
-            Self::Add => "+",
-            Self::Sub => "-",
-            Self::Mul => "*",
-            Self::LessThan => "<",
-            Self::Equal => "==",
-            Self::And => "&&",
-            Self::Or => "||",
+            Term::Var(x) => Some(x),
+            _ => None,
         }
     }
-}
 
-impl fmt::Display for BinaryOp {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.symbol())
+    fn var(name: String) -> Self {
+        Term::Var(name)
     }
-}
 
-impl ToLatex for BinaryOp {
-    fn to_latex(&self) -> String {
+    fn children(&self) -> Vec<&Term> {
         match self {
-            Self::Add => "+".to_string(),
-            Self::Sub => "-".to_string(),
-            Self::Mul => r"\times".to_string(),
-            Self::LessThan => "<".to_string(),
-            Self::Equal => "=".to_string(),
-            Self::And => r"\wedge".to_string(),
-            Self::Or => r"\vee".to_string(),
+            Term::Var(_) => vec![],
+            Term::Lambda { body, .. } => vec![body],
+            Term::App { func, arg } => vec![func, arg],
         }
     }
-}
 
-===== src/lambda/language.rs =====
-//! `lambda` como instância de [`Language`], uma por estratégia de avaliação.
-//!
-//! O que as estratégias têm em comum (sintaxe, parser, substituição,
-//! exemplos) está em [`Lambda`]. Cada estratégia ([`Strategy`]) só escolhe a
-//! sua semântica estrutural e diz quais das outras semânticas ela tem:
-//! só o call-by-value tem semântica natural e compilação para a máquina.
-
-use std::marker::PhantomData;
-
-use crate::common::frontend::{parse_source, FrontendError};
-use crate::common::language::{Example, Language, Syntax};
-use crate::common::machine::{Compile, NoCompile};
-use crate::common::semantics::substitution::NamedDefinitions;
-use crate::common::semantics::{BigStep, NoBigStep, NoTyping, RightToLeft, Step, Untyped};
-
-use super::big_step::LambdaBigStep;
-use super::compile::LambdaCompiler;
-use super::lexer::{LambdaLexer, LexError};
-use super::parser::{LambdaParser, ParseError};
-use super::small_step::{CallByName, CallByValue, NormalOrder};
-use super::terms::Term;
-use super::{LambdaScanner, ScanError};
-
-/// O erro de qualquer estágio do front-end.
-pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
-
-/// Uma estratégia de avaliação: a semântica estrutural e o que mais existe.
-pub trait Strategy: Step<State = Term> + 'static {
-    /// O nome da linguagem no CLI.
-    const NAME: &'static str;
-    const DESCRIPTION: &'static str;
-
-    type Big: BigStep<Term = Term, Value = Term>;
-    type Compiler: Compile<Source = Term, Value = Term>;
-
-    /// As categorias sintáticas específicas da estratégia (valores, formas normais).
-    fn results() -> &'static [Syntax];
-}
-
-impl Strategy for CallByValue {
-    const NAME: &'static str = "lambda";
-    const DESCRIPTION: &'static str =
-        "untyped lambda calculus, call-by-value (TAPL chs. 5-7); type λ or a backslash";
-
-    type Big = LambdaBigStep;
-    type Compiler = LambdaCompiler;
-
-    fn results() -> &'static [Syntax] {
-        &[Syntax { title: "valores", meta: "v", productions: &[r"\lambda x.\, t"] }]
-    }
-}
-
-impl Strategy for CallByValue<RightToLeft> {
-    const NAME: &'static str = "lambda-rtl";
-    const DESCRIPTION: &'static str =
-        "untyped lambda calculus, call-by-value, right to left (TAPL ch. 5.3): the argument is evaluated before the function";
-
-    type Big = LambdaBigStep<RightToLeft>;
-    type Compiler = LambdaCompiler<RightToLeft>;
-
-    fn results() -> &'static [Syntax] {
-        &[Syntax { title: "valores", meta: "v", productions: &[r"\lambda x.\, t"] }]
-    }
-}
-
-impl Strategy for CallByName {
-    const NAME: &'static str = "lambda-name";
-    const DESCRIPTION: &'static str =
-        "untyped lambda calculus, call-by-name (TAPL ch. 5.3): arguments are not evaluated before the call";
-
-    type Big = NoBigStep<Term, Term>;
-    type Compiler = NoCompile<Term, Term>;
-
-    fn results() -> &'static [Syntax] {
-        &[Syntax { title: "valores", meta: "v", productions: &[r"\lambda x.\, t"] }]
-    }
-}
-
-impl Strategy for NormalOrder {
-    const NAME: &'static str = "lambda-normal";
-    const DESCRIPTION: &'static str =
-        "untyped lambda calculus, normal order (TAPL ch. 5.3): leftmost-outermost, also under λ; the result is a normal form";
-
-    type Big = NoBigStep<Term, Term>;
-    type Compiler = NoCompile<Term, Term>;
-
-    fn results() -> &'static [Syntax] {
-        &[
-            Syntax {
-                title: "formas normais",
-                meta: r"\mathit{nf}",
-                productions: &[r"\lambda x.\, \mathit{nf}", r"n"],
-            },
-            Syntax {
-                title: "formas neutras",
-                meta: "n",
-                productions: &[r"x", r"n\ \mathit{nf}"],
-            },
-        ]
-    }
-}
-
-/// O cálculo λ sem tipos, com a estratégia `S`.
-pub struct Lambda<S>(PhantomData<fn() -> S>);
-
-pub type LambdaValue = Lambda<CallByValue>;
-pub type LambdaRtl = Lambda<CallByValue<RightToLeft>>;
-pub type LambdaName = Lambda<CallByName>;
-pub type LambdaNormal = Lambda<NormalOrder>;
-
-const EXAMPLES: &[Example] = &[
-    Example { title: "Identidade", source: "λx. x" },
-    Example { title: "Aplicação", source: "(λx. x) (λy. y)" },
-    Example {
-        title: "Booleanos de Church (programa: instruções separadas por `;;`)",
-        source: "tru = λt. λf. t ;; fls = λt. λf. f ;; and = λb. λc. b c fls ;; and tru fls",
-    },
-    Example {
-        title: "Pares",
-        source: "tru = λt. λf. t ;; pair = λf. λs. λb. b f s ;; fst = λp. p tru ;; fst (pair tru (λx. x))",
-    },
-    Example {
-        title: "Numerais de Church: 1 + 1",
-        source: "zero = λs. λz. z ;; succ = λn. λs. λz. s (n s z) ;; plus = λm. λn. λs. λz. m s (n s z) ;; one = succ zero ;; plus one one",
-    },
-    Example {
-        title: "Substituição sem captura (só a ordem normal reduz sob λ)",
-        source: "λy. (λx. λy. x) y",
-    },
-    Example {
-        title: "Argumento que diverge (só o call-by-value diverge)",
-        source: "(λx. λy. y) ((λx. x x) (λx. x x))",
-    },
-    Example { title: "ω: diverge em todas", source: "(λx. x x) (λx. x x)" },
-    Example { title: "Variável livre (trava)", source: "x (λy. y)" },
-    Example {
-        title: "A ordem importa: função travada e argumento que diverge (só lambda-rtl diverge)",
-        source: "x ((λz. z z) (λz. z z))",
-    },
-];
-
-const TERMS: Syntax = Syntax {
-    title: "termos",
-    meta: "t",
-    productions: &[r"x", r"\lambda x.\, t", r"t_1\ t_2"],
-};
-
-impl<S: Strategy> Language for Lambda<S> {
-    fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
-        super::spans::spans(source)
+    fn binder(&self) -> Option<Binder<'_>> {
+        match self {
+            Term::Lambda { param, .. } => Some(Binder { name: param, scope: &[0] }),
+            _ => None,
+        }
     }
 
-    fn outline(term: &Self::Term) -> Option<crate::common::outline::Outline> {
-        Some(term.outline())
+    fn rebuild(&self, binder: Option<String>, children: Vec<Term>) -> Term {
+        let mut kids = children.into_iter();
+        match self {
+            Term::Var(_) => self.clone(),
+            Term::Lambda { param, .. } => Term::lambda(
+                binder.unwrap_or_else(|| param.clone()),
+                kids.next().expect("a lambda has a body"),
+            ),
+            Term::App { .. } => Term::app(
+                kids.next().expect("an application has a function"),
+                kids.next().expect("an application has an argument"),
+            ),
+        }
     }
 
-    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
-        super::spans::highlights(source)
-    }
-
-    const NAME: &'static str = S::NAME;
-    const DESCRIPTION: &'static str = S::DESCRIPTION;
-    const SUPPORTS_DEFINITIONS: bool = true;
-
-    type Term = Term;
-    type Type = Untyped;
-    type Value = Term;
-
-    type SyntaxError = SyntaxError;
-
-    type Typing = NoTyping<Term>;
-    type Small = S;
-    type Big = S::Big;
-    type Compiler = S::Compiler;
-
-    type Definitions = NamedDefinitions;
-
-    fn parse(source: &str) -> Result<Term, SyntaxError> {
-        parse_source::<LambdaScanner, LambdaLexer, LambdaParser>(source)
-    }
-
-    fn examples() -> &'static [Example] {
-        EXAMPLES
-    }
-
-    fn syntax() -> &'static [Syntax] {
-        // `Language::syntax` devolve uma fatia estática: monta-se uma vez por estratégia.
-        // As categorias são poucas, então vazamos a fatia (uma por tipo, uma vez).
-        use std::collections::HashMap;
-        use std::sync::{Mutex, OnceLock};
-
-        static CACHE: OnceLock<Mutex<HashMap<&'static str, &'static [Syntax]>>> = OnceLock::new();
-
-        let mut cache = CACHE.get_or_init(Default::default).lock().expect("syntax cache");
-        cache.entry(S::NAME).or_insert_with(|| {
-            let mut all = vec![TERMS];
-            all.extend_from_slice(S::results());
-            Box::leak(all.into_boxed_slice())
-        })
-    }
-
-    fn substitute(term: &Term, name: &str, value: &Term) -> Term {
-        term.substitute(name, value)
-    }
-}
-
-===== src/nameless_terms/language.rs =====
-//! `nameless_terms` como instância de [`Language`].
-//!
-//! O cálculo lambda puro utiliza índices de De Bruijn em vez de nomes
-//! de variáveis. A sintaxe de entrada continua permitindo abstrações
-//! nomeadas, que o parser converte para a representação nameless.
-//!
-//! As estratégias de avaliação são call-by-value, call-by-name e ordem
-//! normal. Apenas call-by-value possui semântica natural e compilação
-//! para a máquina compartilhada.
-
-use std::marker::PhantomData;
-
-use crate::common::frontend::{parse_source, FrontendError, LexError};
-use crate::common::language::{Example, Language, Syntax};
-use crate::common::machine::{Compile, NoCompile};
-use crate::common::semantics::{BigStep, NoBigStep, NoTyping, Step, Untyped};
-use crate::common::semantics::substitution::{NoDefinitions};
-
-use super::lexer::NamelessTermsLexer;
-use super::big_step::NamelessTermsBigStep;
-use super::compile::NamelessTermsCompiler;
-use super::parser::{NamelessTermsParser, ParseError};
-use super::small_step::{CallByName, CallByValue, NormalOrder};
-use super::terms::Term;
-use super::{NamelessTermsScanner, ScanError};
-
-/// Erro de qualquer estágio do front-end.
-pub type SyntaxError =
-    FrontendError<ScanError, LexError, ParseError>;
-
-/// Estratégia de avaliação: semântica estrutural e capacidades adicionais.
-pub trait Strategy: Step<State = Term> + 'static {
-    /// Nome da linguagem no CLI.
-    const NAME: &'static str;
-
-    /// Descrição da linguagem.
-    const DESCRIPTION: &'static str;
-
-    type Big: BigStep<Term = Term, Value = Term>;
-    type Compiler: Compile<Source = Term, Value = Term>;
-
-    /// Categorias sintáticas específicas da estratégia.
-    fn results() -> &'static [Syntax];
-}
-
-impl Strategy for CallByValue {
-    const NAME: &'static str = "nameless";
-    const DESCRIPTION: &'static str =
-        "untyped lambda calculus with De Bruijn indices, call-by-value";
-
-    type Big = NamelessTermsBigStep;
-    type Compiler = NamelessTermsCompiler;
-
-    fn results() -> &'static [Syntax] {
-        &[Syntax {
-            title: "valores",
-            meta: "v",
-            productions: &[r"\lambda.\, t"],
-        }]
-    }
-}
-
-impl Strategy for CallByName {
-    const NAME: &'static str = "nameless-name";
-    const DESCRIPTION: &'static str =
-        "untyped lambda calculus with De Bruijn indices, call-by-name";
-
-    type Big = NoBigStep<Term, Term>;
-    type Compiler = NoCompile<Term, Term>;
-
-    fn results() -> &'static [Syntax] {
-        &[Syntax {
-            title: "valores",
-            meta: "v",
-            productions: &[r"\lambda.\, t"],
-        }]
-    }
-}
-
-impl Strategy for NormalOrder {
-    const NAME: &'static str = "nameless-normal";
-    const DESCRIPTION: &'static str =
-        "untyped lambda calculus with De Bruijn indices, normal order";
-    
-    type Big = NoBigStep<Term, Term>;
-    type Compiler = NoCompile<Term, Term>;
-
-    fn results() -> &'static [Syntax] {
-        &[
-            Syntax {
-                title: "formas normais",
-                meta: r"\mathit{nf}",
-                productions: &[
-                    r"\lambda.\, \mathit{nf}",
-                    r"n",
-                ],
-            },
-            Syntax {
-                title: "formas neutras",
-                meta: "n",
-                productions: &[
-                    r"i",
-                    r"n\ \mathit{nf}",
-                ],
-            },
-        ]
-    }
-}
-
-/// O cálculo lambda nameless com a estratégia `S`.
-pub struct NamelessTerms<S>(PhantomData<fn() -> S>);
-
-pub type NamelessTermsValue = NamelessTerms<CallByValue>;
-pub type NamelessTermsName = NamelessTerms<CallByName>;
-pub type NamelessTermsNormal = NamelessTerms<NormalOrder>;
-
-const EXAMPLES: &[Example] = &[
-    Example {
-        title: "Identidade",
-        source: "λx. x",
-    },
-    Example {
-        title: "Aplicação",
-        source: "(λx. x) (λy. y)",
-    },
-    Example {
-        title: "Aplicação de abstrações aninhadas",
-        source: "(λx. λy. x) (λz. z)",
-    },
-    Example {
-        title: "Substituição sob abstração",
-        source: "(λx. λy. x) (λz. z)",
-    },
-    Example {
-        title: "Argumento que diverge",
-        source: "(λx. λy. y) ((λx. x x) (λx. x x))",
-    },
-    Example {
-        title: "ω",
-        source: "(λx. x x) (λx. x x)",
-    },
-];
-
-const TERMS: Syntax = Syntax {
-    title: "termos",
-    meta: "t",
-    productions: &[
-        r"i",
-        r"\lambda.\, t",
-        r"t_1\ t_2",
-    ],
-};
-
-impl<S: Strategy> Language for NamelessTerms<S> {
-    const NAME: &'static str = S::NAME;
-    const DESCRIPTION: &'static str = S::DESCRIPTION;
-
-    const SUPPORTS_DEFINITIONS: bool = false;
-
-    type Definitions = NoDefinitions;
-    type Term = Term;
-    type Type = Untyped;
-    type Value = Term;
-
-    type SyntaxError = SyntaxError;
-
-    type Typing = NoTyping<Term>;
-    type Small = S;
-    type Big = S::Big;
-    type Compiler = S::Compiler;
-
-    fn parse(source: &str) -> Result<Term, SyntaxError> {
-        parse_source::<
-            NamelessTermsScanner,
-            NamelessTermsLexer,
-            NamelessTermsParser,
-        >(source)
-    }
-
-    fn examples() -> &'static [Example] {
-        EXAMPLES
-    }
-
-    fn syntax() -> &'static [Syntax] {
-        use std::collections::HashMap;
-        use std::sync::{Mutex, OnceLock};
-
-        static CACHE: OnceLock<
-            Mutex<HashMap<&'static str, &'static [Syntax]>>,
-        > = OnceLock::new();
-
-        let mut cache = CACHE
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .expect("syntax cache");
-
-        *cache.entry(S::NAME).or_insert_with(|| {
-            let mut all = vec![TERMS];
-            all.extend_from_slice(S::results());
-            Box::leak(all.into_boxed_slice())
-        })
-    }
-
-    /// A representação nameless não precisa de substituição por nome.
-    ///
-    /// A substituição semântica é realizada por índices de De Bruijn,
-    /// usando `substitute_top` no processo de β-redução.
-    fn substitute(_term: &Term, _name: &str, _value: &Term) -> Term {
-        panic!(
-            "substitution by variable name is not supported by nameless_terms"
+    fn same_node(&self, other: &Term) -> bool {
+        matches!(
+            (self, other),
+            (Term::Lambda { .. }, Term::Lambda { .. }) | (Term::App { .. }, Term::App { .. })
         )
     }
 }
 
-===== src/stlc/language.rs =====
-//! `lambda` como instância de [`Language`].
-
-use crate::common::frontend::{parse_source, FrontendError};
-use crate::common::language::{Example, Language, Syntax};
-use crate::common::semantics::substitution::NamedDefinitions;
-
-use std::marker::PhantomData;
-
-use crate::common::semantics::{LeftToRight, OrderPolicy, RightToLeft, Step};
-
-use super::big_step::StlcBigStepBy;
-use super::compile::StlcCompilerBy;
-use super::lexer::{StlcLexer, LexError};
-use super::parser::{StlcParser, ParseError};
-use super::scanner::{StlcScanner, ScanError};
-use super::small_step::StlcSmallStepBy;
-use super::terms::{Construct, Term};
-use super::typing::StlcTypingBy;
-use super::types::Type;
-
-/// O erro de qualquer estágio do front-end.
-pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
-
-/// A ordem de avaliação de uma aplicação: o nome da linguagem e a semântica
-/// estrutural (as regras `E-App1`/`E-App2` mudam de premissas com a ordem).
-pub trait Flavor: OrderPolicy<Construct> {
-    const NAME: &'static str;
-    const DESCRIPTION: &'static str;
-    type Small: Step<State = Term>;
-}
-
-impl Flavor for LeftToRight {
-    const NAME: &'static str = "stlc";
-    const DESCRIPTION: &'static str =
-        "simply typed lambda calculus with Bool, call-by-value (TAPL chs. 9-10); type λ or a backslash";
-    type Small = StlcSmallStepBy<LeftToRight>;
-}
-
-impl Flavor for RightToLeft {
-    const NAME: &'static str = "stlc-rtl";
-    const DESCRIPTION: &'static str =
-        "simply typed lambda calculus with Bool, call-by-value, argument evaluated before the function";
-    type Small = StlcSmallStepBy<RightToLeft>;
-}
-
-/// O cálculo λ simplesmente tipado com booleanos (TAPL, caps. 9 e 10),
-/// call-by-value, com a ordem de avaliação `O`.
-pub struct StlcBy<O>(PhantomData<fn() -> O>);
-
-pub type Stlc = StlcBy<LeftToRight>;
-pub type StlcRtl = StlcBy<RightToLeft>;
-
-const EXAMPLES: &[Example] = &[
-    Example { title: "Identidade", source: "λx:A. x" },
-    Example { title: "Negação", source: "λb:Bool. if b then false else true" },
-    Example { title: "Aplicando a negação", source: "(λb:Bool. if b then false else true) true" },
-    Example { title: "Só o ramo escolhido executa", source: "if true then false else (true true)" },
-    Example { title: "Aplicação", source: "(λf:A->A. λx:A. f x) (λy:A. y)" },
-    Example {
-        title: "Aplicar duas vezes",
-        source: "(λf:Bool->Bool. λb:Bool. f (f b)) (λb:Bool. if b then false else true) true",
-    },
-    Example {
-        title: "Programa: definições e uso (instruções separadas por `;;`)",
-        source: "not = λb:Bool. if b then false else true ;; twice = λf:Bool->Bool. λb:Bool. f (f b) ;; twice not true",
-    },
-    Example { title: "Substituição sem captura (só sob λ: renomeia o binder)", source: "λy:A. (λx:A. λy:A. x) y" },
-    Example { title: "Erro de tipo", source: "(λx:Bool. x) (λy:Bool. y)" },
-    Example { title: "Condição que não é Bool", source: "if (λx:Bool. x) then true else false" },
-    Example { title: "Aplicar um booleano (trava)", source: "true false" },
-    Example { title: "Variável livre (trava)", source: "x (λy:A. y)" },
-    Example { title: "ω: diverge", source: "(λx:A. x x) (λx:A. x x)" },
-];
-
-const SYNTAX: &[Syntax] = &[
-    Syntax {
-        title: "termos",
-        meta: "t",
-        productions: &[
-            r"x",
-            r"\mathsf{true}",
-            r"\mathsf{false}",
-            r"\mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3",
-            r"\lambda x{:}T.\, t",
-            r"t_1\ t_2",
-        ],
-    },
-    Syntax {
-        title: "valores",
-        meta: "v",
-        productions: &[r"\mathsf{true}", r"\mathsf{false}", r"\lambda x{:}T.\, t"],
-    },
-    Syntax {
-        title: "tipos",
-        meta: "T",
-        productions: &[r"\mathsf{Bool}", r"A", r"T_1 \to T_2"],
-    },
-    Syntax { title: "contextos", meta: r"\Gamma", productions: &[r"\emptyset", r"\Gamma,\, x{:}T"] },
-];
-
-impl<O: Flavor> Language for StlcBy<O> {
-    const NAME: &'static str = O::NAME;
-    const DESCRIPTION: &'static str = O::DESCRIPTION;
-    const SUPPORTS_DEFINITIONS: bool = true;
-
-    type Term = Term;
-    type Type = Type;
-    type Value = Term;
-
-    type SyntaxError = SyntaxError;
-
-    type Typing = StlcTypingBy<O>;
-    type Small = O::Small;
-    type Big = StlcBigStepBy<O>;
-    type Compiler = StlcCompilerBy<O>;
-
-    type Definitions = NamedDefinitions;
-
-    fn parse(source: &str) -> Result<Term, SyntaxError> {
-        parse_source::<StlcScanner, StlcLexer, StlcParser>(source)
-    }
-
-    fn examples() -> &'static [Example] {
-        EXAMPLES
-    }
-
-    fn syntax() -> &'static [Syntax] {
-        SYNTAX
-    }
-
-    fn outline(term: &Term) -> Option<crate::common::outline::Outline> {
-        Some(term.outline())
-    }
-
-    fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
-        super::spans::spans(source)
-    }
-
-    fn highlights(source: &str) -> Option<Vec<crate::common::outline::Highlight>> {
-        super::spans::highlights(source)
-    }
-
-    fn substitute(term: &Term, name: &str, value: &Term) -> Term {
-        term.substitute(name, value)
+impl NamedSubstitutionTerm for Term {
+    fn substitute_name(&self, name: &str, replacement: &Term) -> Term {
+        self.substitute(name, replacement)
     }
 }
 
+impl fmt::Display for Term {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Var(x) => write!(f, "{x}"),
+            Self::Lambda { param, body } => write!(f, "λ{param}. {body}"),
+            Self::App { func, arg } => {
+                // só uma abstração à esquerda precisa de parênteses (ela se
+                // estende o mais à direita possível)
+                match **func {
+                    Term::Lambda { .. } => write!(f, "({func})")?,
+                    _ => write!(f, "{func}")?,
+                }
+                write!(f, " ")?;
+                match **arg {
+                    Term::Var(_) => write!(f, "{arg}"),
+                    _ => write!(f, "({arg})"),
+                }
+            }
+        }
+    }
+}
+
+impl Term {
+    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
+    pub fn outline(&self) -> Outline {
+        match self {
+            Term::Var(name) => Outline::leaf(name.clone()),
+            Term::Lambda { param, body } => Outline::new(format!("λ{param}"), vec![body.outline()]),
+            Term::App { func, arg } => Outline::new("app", vec![func.outline(), arg.outline()]),
+        }
+    }
+}
+
+===== src/lambda/token.rs =====
+//! Tokens de `lambda`.
+
+use crate::common::frontend::Token;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LambdaTokenType {
+    /// `λ` ou `\`
+    Lambda,
+    /// `.`
+    Dot,
+    LParen,
+    RParen,
+    Identifier,
+}
+
+pub type LambdaToken = Token<LambdaTokenType>;
+
+===== src/nameless_terms/terms.rs =====
+//! Termos do lambda-cálculo sem nomes explícitos (TAPL, caps. 6–7).
+//!
+//! A representação utiliza índices de De Bruijn para identificar variáveis
+//! ligadas. O índice 0 representa a variável ligada pelo binder mais próximo,
+//! o índice 1 representa a próxima variável externa, e assim por diante.
+//!
+//! ```text
+//! t ::= x | λ.t | t t
+//! ```
+//!
+//! Exemplos:
+//!
+//! ```text
+//! λx. x       -> Abs(Var(0))
+//! λx. λy. x   -> Abs(Abs(Var(1)))
+//! λx. λy. y   -> Abs(Abs(Var(0)))
+//! ```
+//!
+//! Diferentemente da representação nomeada, termos que diferem apenas pela
+//! renomeação de variáveis ligadas possuem a mesma representação nameless.
+//!
+//! A substituição e a redução beta devem respeitar a profundidade dos
+//! binders. Este módulo oferece operações de shifting para esse propósito.
+
+use std::fmt;
+
+/// Termos do lambda-cálculo na representação nameless.
+///
+/// `Var(usize)` armazena um índice de De Bruijn. `Abs` representa uma
+/// abstração lambda e `App` representa uma aplicação.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Term {
+    /// Variável identificada por um índice de De Bruijn.
+    Var(usize),
+
+    /// Abstração lambda. O corpo é interpretado sob um binder adicional.
+    Abs(Box<Term>),
+
+    /// Aplicação de um termo a outro.
+    App(Box<Term>, Box<Term>),
+}
+
+impl Term {
+    /// Constrói uma variável com índice de De Bruijn.
+    pub const fn var(index: usize) -> Self {
+        Self::Var(index)
+    }
+
+    /// Constrói uma abstração lambda.
+    ///
+    /// Exemplo: `λx. x` é representado por `Term::abs(Term::var(0))`.
+    pub fn abs(body: Term) -> Self {
+        Self::Abs(Box::new(body))
+    }
+
+    /// Constrói uma aplicação.
+    ///
+    /// Exemplo: `(λx. x) y`.
+    pub fn app(function: Term, argument: Term) -> Self {
+        Self::App(Box::new(function), Box::new(argument))
+    }
+
+    /// Constrói a identidade: `λ. 0`.
+    pub fn identity() -> Self {
+        Self::abs(Self::var(0))
+    }
+
+    /// Retorna `true` se o termo for uma variável.
+    pub const fn is_variable(&self) -> bool {
+        matches!(self, Self::Var(_))
+    }
+
+    /// Retorna `true` se o termo for uma abstração.
+    pub const fn is_abstraction(&self) -> bool {
+        matches!(self, Self::Abs(_))
+    }
+
+    /// Retorna `true` se o termo for uma aplicação.
+    pub const fn is_application(&self) -> bool {
+        matches!(self, Self::App(_, _))
+    }
+
+    /// Retorna `true` se o termo for uma abstração lambda.
+    ///
+    /// No cálculo lambda puro, as abstrações são os valores da semântica
+    /// operacional de ordem normal.
+    pub const fn is_value(&self) -> bool {
+        self.is_abstraction()
+    }
+
+    /// Retorna o corpo da abstração, se o termo for `Abs`.
+    pub fn abstraction_body(&self) -> Option<&Term> {
+        match self {
+            Self::Abs(body) => Some(body),
+            _ => None,
+        }
+    }
+
+    /// Retorna a função e o argumento, se o termo for `App`.
+    pub fn application_parts(&self) -> Option<(&Term, &Term)> {
+        match self {
+            Self::App(function, argument) => Some((function, argument)),
+            _ => None,
+        }
+    }
+
+    /// Calcula a profundidade máxima de abstrações que contém.
+    ///
+    /// Para `λ. λ. (1 0)`, retorna 2.
+    ///
+    /// Este método descreve a profundidade estrutural máxima de abstrações,
+    /// não a quantidade de variáveis livres.
+    pub fn abstraction_depth(&self) -> usize {
+        fn depth(term: &Term, current: usize) -> usize {
+            match term {
+                Term::Var(_) => current,
+                Term::Abs(body) => depth(body, current + 1),
+                Term::App(function, argument) => {
+                    depth(function, current).max(depth(argument, current))
+                }
+            }
+        }
+
+        depth(self, 0)
+    }
+
+    /// Verifica se todas as variáveis do termo estão ligadas.
+    ///
+    /// `depth` indica quantos binders estão disponíveis no contexto atual.
+    ///
+    /// Por exemplo:
+    ///
+    /// - `λ. 0` é fechado.
+    /// - `λ. 1` não é fechado.
+    /// - `λ. (0 1)` não é fechado.
+    pub fn is_closed(&self) -> bool {
+        fn go(term: &Term, depth: usize) -> bool {
+            match term {
+                Term::Var(index) => *index < depth,
+                Term::Abs(body) => go(body, depth + 1),
+                Term::App(function, argument) => {
+                    go(function, depth) && go(argument, depth)
+                }
+            }
+        }
+
+        go(self, 0)
+    }
+
+    /// Desloca os índices de De Bruijn maiores ou iguais a `cutoff`
+    /// por `delta`.
+    ///
+    /// `cutoff` indica o limite inferior dos índices que devem ser afetados,
+    /// considerando a profundidade dos binders.
+    ///
+    /// O deslocamento positivo é útil ao inserir um termo em um contexto
+    /// com novos binders. O deslocamento negativo remove níveis do contexto,
+    /// desde que nenhum índice afetado fique negativo.
+    ///
+    /// Retorna `None` se um deslocamento negativo tornar algum índice inválido.
+    pub fn shift(&self, delta: isize, cutoff: usize) -> Option<Self> {
+        fn go(term: &Term, delta: isize, cutoff: usize) -> Option<Term> {
+            match term {
+                Term::Var(index) => {
+                    if *index < cutoff {
+                        Some(Term::Var(*index))
+                    } else {
+                        let shifted = (*index as i128) + (delta as i128);
+
+                        if shifted < cutoff as i128 || shifted > usize::MAX as i128 {
+                            return None;
+                        }
+
+                        Some(Term::Var(shifted as usize))
+                    }
+                }
+
+                Term::Abs(body) => {
+                    Some(Term::abs(go(body, delta, cutoff + 1)?))
+                }
+
+                Term::App(function, argument) => Some(Term::app(
+                    go(function, delta, cutoff)?,
+                    go(argument, delta, cutoff)?,
+                )),
+            }
+        }
+
+        go(self, delta, cutoff)
+    }
+
+    /// Retorna o maior índice de variável livre, se houver.
+    ///
+    /// O resultado é calculado relativamente ao contexto de binders:
+    /// índices abaixo da profundidade atual representam variáveis ligadas;
+    /// índices acima dela representam variáveis livres.
+    ///
+    /// O índice retornado é relativo ao contexto externo do termo.
+    pub fn max_free_variable(&self) -> Option<usize> {
+        fn go(term: &Term, depth: usize) -> Option<usize> {
+            match term {
+                Term::Var(index) => {
+                    if *index >= depth {
+                        Some(index - depth)
+                    } else {
+                        None
+                    }
+                }
+
+                Term::Abs(body) => go(body, depth + 1),
+
+                Term::App(function, argument) => {
+                    match (go(function, depth), go(argument, depth)) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (Some(a), None) => Some(a),
+                        (None, Some(b)) => Some(b),
+                        (None, None) => None,
+                    }
+                }
+            }
+        }
+
+        go(self, 0)
+    }
+}
+
+/// Formata um termo usando uma notação nameless explícita.
+///
+/// A notação é:
+///
+/// - `index` para variáveis;
+/// - `λ.body` para abstrações;
+/// - `(function argument)` para aplicações.
+///
+/// Exemplos:
+///
+/// ```text
+/// 0
+/// λ. 0
+/// λ. λ. 1
+/// (λ. 0 1)
+/// ```
+impl fmt::Display for Term {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Var(index) => write!(f, "{index}"),
+
+            Self::Abs(body) => write!(f, "λ. {body}"),
+
+            Self::App(function, argument) => {
+                write!(f, "(")?;
+
+                match function.as_ref() {
+                    Self::Abs(_) => write!(f, "{function}")?,
+                    Self::App(_, _) => write!(f, "{function}")?,
+                    Self::Var(_) => write!(f, "{function}")?,
+                }
+
+                write!(f, " ")?;
+
+                match argument.as_ref() {
+                    Self::Var(_) => write!(f, "{argument}")?,
+                    Self::Abs(_) | Self::App(_, _) => write!(f, "{argument}")?,
+                }
+
+                write!(f, ")")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Term;
+
+    #[test]
+    fn identity_is_closed() {
+        let identity = Term::identity();
+
+        assert_eq!(identity, Term::abs(Term::var(0)));
+        assert!(identity.is_closed());
+        assert!(identity.is_value());
+    }
+
+    #[test]
+    fn nested_abstraction_uses_de_bruijn_indices() {
+        // λx. λy. x  =>  λ. λ. 1
+        let term = Term::abs(Term::abs(Term::var(1)));
+
+        assert!(term.is_closed());
+        assert_eq!(term.to_string(), "λ. λ. 1");
+        assert_eq!(term.abstraction_depth(), 2);
+    }
+
+    #[test]
+    fn free_variable_is_detected() {
+        assert!(!Term::var(0).is_closed());
+        assert!(!Term::abs(Term::var(1)).is_closed());
+        assert!(Term::abs(Term::var(0)).is_closed());
+    }
+
+    #[test]
+    fn shifting_respects_binders() {
+        // λ. 0: o índice 0 está ligado e não deve ser deslocado.
+        let term = Term::abs(Term::var(0));
+
+        assert_eq!(
+            term.shift(1, 0),
+            Some(Term::abs(Term::var(0)))
+        );
+    }
+
+    #[test]
+    fn shifting_updates_free_variables() {
+        // λ. 1: o índice 1 é livre relativamente ao binder interno.
+        let term = Term::abs(Term::var(1));
+
+        assert_eq!(
+            term.shift(1, 0),
+            Some(Term::abs(Term::var(2)))
+        );
+    }
+
+    #[test]
+    fn negative_shift_rejects_invalid_indices() {
+        assert_eq!(Term::var(0).shift(-1, 0), None);
+    }
+
+    #[test]
+    fn application_is_formatted() {
+        let term = Term::app(Term::identity(), Term::var(0));
+
+        assert_eq!(term.to_string(), "(λ. 0 0)");
+    }
+
+    #[test]
+    fn max_free_variable_respects_binders() {
+        // λ. (1 0): somente o índice 1 é livre,
+        // e seu índice relativo ao contexto externo é 0.
+        let term = Term::abs(Term::app(Term::var(1), Term::var(0)));
+
+        assert_eq!(term.max_free_variable(), Some(0));
+        assert!(!term.is_closed());
+    }
+}
+===== src/nameless_terms/token.rs =====
+//! Tokens de `nameless_terms`.
+//!
+//! A sintaxe de entrada utiliza identificadores para expressar abstrações
+//! lambda. O parser converte os termos nomeados para a representação interna
+//! nameless, baseada em índices de De Bruijn.
+
+use crate::common::frontend::Token;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NamelessTermsTokenType {
+    Lambda,
+    Dot,
+    LParen,
+    RParen,
+    Identifier,
+}
+
+pub type NamelessTermsToken = Token<NamelessTermsTokenType>;

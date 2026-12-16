@@ -26,6 +26,7 @@ pub type SyntaxError = FrontendError<ScanError, LexError, ParseError>;
 
 /// Uma estratégia de avaliação: a semântica estrutural e o que mais existe.
 pub trait Strategy: Step<State = Term> + 'static {
+    const AXES: &'static [crate::common::language::AxisValue];
     /// O nome da linguagem no CLI.
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
@@ -39,6 +40,10 @@ pub trait Strategy: Step<State = Term> + 'static {
 
 impl Strategy for CallByValue {
     const NAME: &'static str = "lambda";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "named"),
+        crate::common::language::AxisValue::new("strategy", "call-by-value"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped lambda calculus, call-by-value (TAPL chs. 5-7); type λ or a backslash";
 
@@ -52,6 +57,10 @@ impl Strategy for CallByValue {
 
 impl Strategy for CallByValue<RightToLeft> {
     const NAME: &'static str = "lambda-rtl";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "named"),
+        crate::common::language::AxisValue::new("strategy", "call-by-value-rtl"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped lambda calculus, call-by-value, right to left (TAPL ch. 5.3): the argument is evaluated before the function";
 
@@ -65,6 +74,10 @@ impl Strategy for CallByValue<RightToLeft> {
 
 impl Strategy for CallByName {
     const NAME: &'static str = "lambda-name";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "named"),
+        crate::common::language::AxisValue::new("strategy", "call-by-name"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped lambda calculus, call-by-name (TAPL ch. 5.3): arguments are not evaluated before the call";
 
@@ -78,6 +91,10 @@ impl Strategy for CallByName {
 
 impl Strategy for NormalOrder {
     const NAME: &'static str = "lambda-normal";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "named"),
+        crate::common::language::AxisValue::new("strategy", "normal-order"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped lambda calculus, normal order (TAPL ch. 5.3): leftmost-outermost, also under λ; the result is a normal form";
 
@@ -159,6 +176,9 @@ impl<S: Strategy> Language for Lambda<S> {
     }
 
     const NAME: &'static str = S::NAME;
+    const FAMILY: &'static str = "lambda";
+    const FAMILY_TITLE: &'static str = "Untyped Lambda Calculus";
+    const AXES: &'static [crate::common::language::AxisValue] = S::AXES;
     const DESCRIPTION: &'static str = S::DESCRIPTION;
     const SUPPORTS_DEFINITIONS: bool = true;
 

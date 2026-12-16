@@ -30,6 +30,7 @@
 //! [`MAX_FUEL`]) porque o interpretador também roda no navegador, onde a
 //! pilha é pequena e um laço longo congela a aba.
 
+use crate::common::language::AxisValue;
 use std::fmt::Write as _;
 use std::str::FromStr;
 
@@ -111,6 +112,15 @@ impl Reply {
 /// guardar linguagens diferentes na mesma lista (ver `registry`).
 pub trait Interpreter {
     fn language(&self) -> &'static str;
+    fn family(&self) -> &'static str {
+        self.language()
+    }
+    fn family_title(&self) -> &'static str {
+        self.family()
+    }
+    fn axes(&self) -> &'static [AxisValue] {
+        &[]
+    }
     fn description(&self) -> &'static str;
     fn examples(&self) -> &'static [Example];
     fn supports_definitions(&self) -> bool;
@@ -413,6 +423,7 @@ impl<L: Language> Session<L> {
             }
 
             ("syntax", _) => self.show_syntax(),
+            ("family", _) => self.show_family(),
             ("rules", _) => Reply::with_blocks(ReplyKind::Info, rule_blocks::<L>()),
 
             ("examples", _) => self.list_examples(),
@@ -424,6 +435,18 @@ impl<L: Language> Session<L> {
                 Err(_) => Reply::error(format!("unknown command `:{other}` (try :help)")),
             },
         }
+    }
+
+    fn show_family(&self) -> Reply {
+        let mut out = format!("{} — {} ({})\n", L::NAME, L::FAMILY_TITLE, L::FAMILY);
+        if !L::AXES.is_empty() {
+            let coords: Vec<String> = L::AXES
+                .iter()
+                .map(|a| format!("{}={}", a.axis, a.value))
+                .collect();
+            out.push_str(&format!("axes: {}\n", coords.join(", ")));
+        }
+        Reply::info(out)
     }
 }
 
@@ -506,6 +529,18 @@ fn split_definition(line: &str) -> Option<(&str, &str)> {
 impl<L: Language> Interpreter for Session<L> {
     fn language(&self) -> &'static str {
         L::NAME
+    }
+
+    fn family(&self) -> &'static str {
+        L::FAMILY
+    }
+
+    fn family_title(&self) -> &'static str {
+        L::FAMILY_TITLE
+    }
+
+    fn axes(&self) -> &'static [AxisValue] {
+        L::AXES
     }
 
     fn description(&self) -> &'static str {

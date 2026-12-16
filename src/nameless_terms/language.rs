@@ -30,6 +30,7 @@ pub type SyntaxError =
 
 /// Estratégia de avaliação: semântica estrutural e capacidades adicionais.
 pub trait Strategy: Step<State = Term> + 'static {
+    const AXES: &'static [crate::common::language::AxisValue];
     /// Nome da linguagem no CLI.
     const NAME: &'static str;
 
@@ -45,6 +46,10 @@ pub trait Strategy: Step<State = Term> + 'static {
 
 impl Strategy for CallByValue {
     const NAME: &'static str = "nameless";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "debruijn"),
+        crate::common::language::AxisValue::new("strategy", "call-by-value"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped lambda calculus with De Bruijn indices, call-by-value";
 
@@ -62,6 +67,10 @@ impl Strategy for CallByValue {
 
 impl Strategy for CallByName {
     const NAME: &'static str = "nameless-name";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "debruijn"),
+        crate::common::language::AxisValue::new("strategy", "call-by-name"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped lambda calculus with De Bruijn indices, call-by-name";
 
@@ -79,6 +88,10 @@ impl Strategy for CallByName {
 
 impl Strategy for NormalOrder {
     const NAME: &'static str = "nameless-normal";
+    const AXES: &'static [crate::common::language::AxisValue] = &[
+        crate::common::language::AxisValue::new("representation", "debruijn"),
+        crate::common::language::AxisValue::new("strategy", "normal-order"),
+    ];
     const DESCRIPTION: &'static str =
         "untyped lambda calculus with De Bruijn indices, normal order";
     
@@ -153,6 +166,9 @@ const TERMS: Syntax = Syntax {
 
 impl<S: Strategy> Language for NamelessTerms<S> {
     const NAME: &'static str = S::NAME;
+    const FAMILY: &'static str = "lambda";
+    const FAMILY_TITLE: &'static str = "Untyped Lambda Calculus";
+    const AXES: &'static [crate::common::language::AxisValue] = S::AXES;
     const DESCRIPTION: &'static str = S::DESCRIPTION;
 
     const SUPPORTS_DEFINITIONS: bool = false;

@@ -29,7 +29,6 @@ use std::marker::PhantomData;
 
 use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation, OrderPolicy};
 
-use crate::common::outline::{under, Located};
 use super::terms::{BinaryOp, Term};
 use super::variant::{Typed, Variant};
 
@@ -153,18 +152,11 @@ fn axiom<V: Variant>(term: &Term) -> EvalDerivation<TypedArithBigStep<V>> {
 
 impl<V: Variant> TypedArithBigStep<V> {
     /// O operando de um operador unário, avaliado para um valor numérico.
-    fn numeric(
-        operand: &Term,
-        operator: &'static str,
-    ) -> Result<(EvalDerivation<Self>, usize), Located<EvalError>> {
-        let derivation = under!(Self::locate(operand), 0);
+    fn numeric(operand: &Term, operator: &'static str) -> Result<(EvalDerivation<Self>, usize), EvalError> {
+        let derivation = Self::evaluate(operand)?;
         match derivation.conclusion.value.numeral_value() {
             Some(n) => Ok((derivation, n)),
-            // o operando avaliou para o valor errado: o culpado é ele
-            None => Err(Located::at(
-                EvalError::ExpectedNat { operator, found: derivation.conclusion.value },
-                vec![0],
-            )),
+            None => Err(EvalError::ExpectedNat { operator, found: derivation.conclusion.value }),
         }
     }
 }
@@ -184,33 +176,17 @@ impl<V: Variant> BigStep for TypedArithBigStep<V> {
     }
 
     fn evaluate(term: &Term) -> Result<EvalDerivation<Self>, EvalError> {
-        Self::locate(term).map_err(|located| located.error)
-    }
-
-    fn error_path(term: &Term) -> Option<Vec<usize>> {
-        Self::locate(term).err().map(|located| located.path)
-    }
-}
-
-impl<V: Variant> TypedArithBigStep<V> {
-    /// Como `evaluate`, mas o erro diz em qual subtermo ele aconteceu.
-    fn locate(term: &Term) -> Result<EvalDerivation<Self>, Located<EvalError>> {
         match term {
             Term::True | Term::False | Term::Zero => Ok(axiom::<V>(term)),
 
             Term::If { condition, then_branch, else_branch } => {
-                let condition = under!(Self::locate(condition), 0);
-                let (rule, branch, index) = match &condition.conclusion.value {
-                    Term::True => (EvalRule::IfTrue, then_branch, 1),
-                    Term::False => (EvalRule::IfFalse, else_branch, 2),
-                    other => {
-                        return Err(Located::at(
-                            EvalError::InvalidCondition { found: other.clone() },
-                            vec![0],
-                        ))
-                    }
+                let condition = Self::evaluate(condition)?;
+                let (rule, branch) = match &condition.conclusion.value {
+                    Term::True => (EvalRule::IfTrue, then_branch),
+                    Term::False => (EvalRule::IfFalse, else_branch),
+                    other => return Err(EvalError::InvalidCondition { found: other.clone() }),
                 };
-                let branch = under!(Self::locate(branch), index);
+                let branch = Self::evaluate(branch)?;
                 let value = branch.conclusion.value.clone();
                 Ok(Derivation::node(Eval { term: term.clone(), value }, rule, vec![condition, branch]))
             }
@@ -243,18 +219,15 @@ impl<V: Variant> TypedArithBigStep<V> {
             }
 
             Term::Not(t) => {
-                let inner = under!(Self::locate(t), 0);
+                let inner = Self::evaluate(t)?;
                 let (rule, value) = match inner.conclusion.value.bool_value() {
                     Some(true) => (EvalRule::NotTrue, Term::False),
                     Some(false) => (EvalRule::NotFalse, Term::True),
                     None => {
-                        return Err(Located::at(
-                            EvalError::ExpectedBool {
-                                operator: "not",
-                                found: inner.conclusion.value,
-                            },
-                            vec![0],
-                        ))
+                        return Err(EvalError::ExpectedBool {
+                            operator: "not",
+                            found: inner.conclusion.value,
+                        })
                     }
                 };
                 Ok(Derivation::node(Eval { term: term.clone(), value }, rule, vec![inner]))
@@ -266,7 +239,7 @@ impl<V: Variant> TypedArithBigStep<V> {
 
                 // avalia na ordem da variante; o primeiro erro é o do primeiro visitado
                 for i in V::Eval::order(&op.construct()).visit(2) {
-                    let derivation = under!(Self::locate(children[i]), i);
+                    let derivation = Self::evaluate(children[i])?;
                     let value = &derivation.conclusion.value;
                     let fits = match op.operand_type() {
                         super::types::Type::Nat => value.is_numeric_value(),
@@ -274,16 +247,14 @@ impl<V: Variant> TypedArithBigStep<V> {
                     };
                     if !fits {
                         let found = value.clone();
-                        let error = match op.operand_type() {
+                        return Err(match op.operand_type() {
                             super::types::Type::Nat => {
                                 EvalError::ExpectedNat { operator: op.symbol(), found }
                             }
                             super::types::Type::Bool => {
                                 EvalError::ExpectedBool { operator: op.symbol(), found }
                             }
-                        };
-                        // o culpado é o operando que avaliou para o valor errado
-                        return Err(Located::at(error, vec![i]));
+                        });
                     }
                     slots[i] = Some(derivation);
                 }
