@@ -3,102 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>simple-languages interpreters playground</title>
-  <link rel="stylesheet" href="vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="style-report.css">
-  <script defer src="vendor/katex/katex.min.js"></script>
+  <title>simple-languages — Laboratório Interativo de Linguagens Formais</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./landing.css">
 </head>
-<body>
-  <header>
-    <h1>simple-languages <span>playground</span></h1>
+<body class="landing-body">
+  <nav class="landing-nav" aria-label="Navegação principal">
+    <div class="landing-brand">simple-languages <span>TAPL</span></div>
+    <div class="landing-nav-actions">
+      <button id="theme-toggle" type="button">Tema: auto</button>
+      <a class="btn-link primary" href="./playground.html">Abrir Playground</a>
+    </div>
+  </nav>
 
-    <label>Linguagem
-      <select id="language"></select>
-    </label>
-    <label>Modo
-      <select id="mode"></select>
-    </label>
-    <label>Passos
-      <input id="fuel" type="number" min="1" max="20000" step="100">
-    </label>
-
-    <span class="spacer"></span>
-    <button id="share" type="button" title="Copia um link com a linguagem, o modo e o termo">Compartilhar</button>
-    <button id="clear" type="button" title="Ctrl+L">Limpar</button>
-  </header>
-
-  <main class="workspace">
-    <!-- Coluna 1: Histórico compacto + Entrada (REPL / Buffer) -->
-    <section id="console" aria-label="Console e Entrada">
-      <div id="log" role="log" aria-live="polite"></div>
-
-      <div class="input-header">
-        <div class="input-modes" role="tablist" aria-label="Modo de edição">
-          <button type="button" role="tab" id="tab-repl" aria-selected="true" title="Executa com Enter">Linha Rápida</button>
-          <button type="button" role="tab" id="tab-buffer" aria-selected="false" title="Mantém o programa no editor após executar">Buffer / Programa</button>
-        </div>
-        <span class="input-hint" id="input-hint">Enter executa · Shift+Enter quebra linha</span>
-      </div>
-
-      <form id="form" autocomplete="off">
-        <span class="prompt" id="prompt" aria-hidden="true">❯</span>
-        <textarea id="line" rows="1" spellcheck="false" autocapitalize="off"
-                  autocorrect="off" aria-label="Termo, programa ou comando"
-                  placeholder="Digite um termo, definição (x = t) ou :help..." autofocus></textarea>
-        <div class="form-actions">
-          <button id="insert-lambda" type="button" title="Inserir λ (ou digite \)">λ</button>
-          <button type="submit" id="submit-btn" class="primary">Executar</button>
-        </div>
-      </form>
-    </section>
-
-    <!-- Coluna 2: Inspetor dedicado da entrada selecionada -->
-    <section id="inspector" aria-label="Inspetor de Análise">
-      <div class="inspector-header">
-        <span class="inspector-title">Inspetor</span>
-        <code id="inspector-term" class="inspector-term">Nenhuma entrada selecionada</code>
-      </div>
-      <div id="inspector-body" class="inspector-body">
-        <p class="empty-state">Execute um termo ou selecione uma entrada no histórico à esquerda para inspecionar passos, derivações e estado da máquina.</p>
+  <main class="landing-main">
+    <section class="hero">
+      <span class="hero-kicker">Rust · WebAssembly · Offline-first</span>
+      <h1>Explore linguagens formais, passos de redução e árvores de tipos no navegador.</h1>
+      <p>
+        <strong>simple-languages</strong> reúne interpretadores das linguagens de
+        <em>Types and Programming Languages</em> (TAPL), compilados para WebAssembly e
+        executados localmente com KaTeX embutido — sem dependências externas.
+      </p>
+      <div class="hero-actions">
+        <a class="btn-link primary" href="./playground.html">Abrir Playground</a>
+        <a class="btn-link" href="#familias">Explorar famílias</a>
       </div>
     </section>
 
-    <!-- Coluna 3: Contexto (Exemplos/Definições) e Referência Formal (Sintaxe/Regras) -->
-    <aside aria-label="Contexto e Referência">
-      <div class="side-tabs" role="tablist">
-        <button type="button" role="tab" data-side-tab="context" aria-selected="true">Contexto</button>
-        <button type="button" role="tab" data-side-tab="syntax" aria-selected="false">Sintaxe</button>
-        <button type="button" role="tab" data-side-tab="rules" aria-selected="false">Regras</button>
+    <section aria-labelledby="recursos-titulo">
+      <h2 id="recursos-titulo" class="section-title">O que você pode inspecionar</h2>
+      <p class="section-subtitle">
+        Cada expressão produz uma análise estruturada com visualização sincronizada entre texto, AST e regras formais.
+      </p>
+      <div class="features-grid">
+        <article class="feature-card">
+          <h3>Stepper passo a passo</h3>
+          <p>Avance e retroceda pela semântica small-step vendo o redex destacado no termo e na árvore sintática.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Derivações e LaTeX</h3>
+          <p>Inspecione árvores de tipagem e avaliação big-step renderizadas com KaTeX local e prontas para copiar em LaTeX.</p>
+        </article>
+        <article class="feature-card">
+          <h3>Múltiplas notações e variantes</h3>
+          <p>Compare estratégias de avaliação, ordens de redução e notações com nomes vs. índices de De Bruijn.</p>
+        </article>
       </div>
+    </section>
 
-      <div id="side-context" class="side-pane">
-        <p id="description"></p>
-
-        <h2>Exemplos</h2>
-        <ul id="examples"></ul>
-
-        <div id="definitions-panel" hidden>
-          <h2>Definições</h2>
-          <ul id="definitions"></ul>
-        </div>
-
-        <p class="hint">
-          <kbd>↑</kbd> <kbd>↓</kbd> histórico · <kbd>;;</kbd> separa instruções ·
-          <kbd>:help</kbd> comandos · <kbd>:small</kbd> <kbd>:type</kbd> <kbd>:big</kbd> <kbd>:machine</kbd>
-        </p>
+    <section id="familias" aria-labelledby="familias-titulo">
+      <h2 id="familias-titulo" class="section-title">Famílias de linguagens</h2>
+      <p class="section-subtitle">
+        Escolha uma variante para abrir diretamente no playground com um exemplo carregado.
+      </p>
+      <div id="families-grid" class="families-grid" aria-live="polite">
+        <p class="muted">Carregando linguagens do módulo WebAssembly…</p>
       </div>
-
-      <div id="side-reference" class="side-pane" hidden>
-        <div id="reference" class="reference"></div>
-      </div>
-    </aside>
+    </section>
   </main>
 
-  <noscript>Esta página precisa de JavaScript e WebAssembly.</noscript>
-  <script type="module" src="main.js"></script>
+  <footer class="landing-footer">
+    <span>simple-languages — Rust + WebAssembly + ES Modules</span>
+    <span><a href="./playground.html">Ir direto para o playground</a></span>
+  </footer>
 
-    <div id="rv-extras-bar" class="rv-extras-bar"></div>
-    <section id="rv-challenges-panel" class="rv-challenges-panel" aria-label="Desafios"></section>
+  <script type="module" src="./landing.js"></script>
 </body>
 </html>

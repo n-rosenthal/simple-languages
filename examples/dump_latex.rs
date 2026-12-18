@@ -4,8 +4,8 @@
 //!
 //!     cargo run -q --example dump_latex | node web/tools/check-latex.mjs
 
-use simple_languages::common::document::Block;
-use simple_languages::common::driver::Command;
+use simple_languages::backbone::render::document::Block;
+use simple_languages::backbone::runtime::driver::Command;
 use simple_languages::registry;
 
 fn json(s: &str) -> String {

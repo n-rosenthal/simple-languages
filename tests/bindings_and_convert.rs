@@ -1,10 +1,10 @@
-use simple_languages::common::driver::Options;
-use simple_languages::common::context::Context;
-use simple_languages::common::report::report_json;
-use simple_languages::lambda::language::Lambda;
-use simple_languages::lambda::small_step::CallByValue;
-use simple_languages::lambda::terms::Term as NamedTerm;
-use simple_languages::nameless_terms::convert::{to_named, to_nameless};
+use simple_languages::backbone::runtime::driver::Options;
+use simple_languages::backbone::syntax::context::Context;
+use simple_languages::backbone::render::report::report_json;
+use simple_languages::languages::lambda::untyped::language::Lambda;
+use simple_languages::languages::lambda::untyped::small_step::CallByValue;
+use simple_languages::languages::lambda::untyped::terms::Term as NamedTerm;
+use simple_languages::languages::lambda::nameless::convert::{to_named, to_nameless};
 
 #[test]
 fn lambda_bindings_emitted_in_report_json() {

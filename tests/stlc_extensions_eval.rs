@@ -1,4 +1,4 @@
-use simple_languages::stlc::extensions::{
+use simple_languages::languages::lambda::stlc_ext::extensions::{
     eval_ext_with_fuel, ExtEvalResult, ExtStore, ExtTerm, ExtType,
 };
 

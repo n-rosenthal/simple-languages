@@ -1,7 +1,7 @@
 //! Testes do interpretador interativo, pela API pública.
 
-use simple_languages::common::driver::Command;
-use simple_languages::common::interpreter::{
+use simple_languages::backbone::runtime::driver::Command;
+use simple_languages::backbone::runtime::interpreter::{
     Interpreter, Reply, ReplyKind, MAX_FUEL, MAX_INPUT_CHARS, MAX_NESTING,
 };
 use simple_languages::registry;

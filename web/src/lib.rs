@@ -1,19 +1,12 @@
-//! Cola entre o interpretador (`simple_languages`) e o JavaScript.
-//!
-//! Toda a lógica vive no crate principal ([`registry::session`] e o trait
-//! [`Interpreter`]); aqui só há conversões de tipos via `serde-wasm-bindgen`.
-//! 
-//! @author:    n-rosenthal
-//! @date:      2026-12-15
-//! @version:   1.2.1
+//! Ponte fina entre `simple_languages` e JavaScript/WebAssembly.
 
 use std::str::FromStr;
 
 use serde::Serialize;
-use simple_languages::common::document::Block;
-use simple_languages::common::driver::Command;
-use simple_languages::common::interpreter::{Interpreter, Reply as CoreReply};
-use simple_languages::common::language::Example;
+use simple_languages::backbone::render::document::Block;
+use simple_languages::backbone::runtime::driver::Command;
+use simple_languages::backbone::runtime::interpreter::{Interpreter, Reply as CoreReply};
+use simple_languages::backbone::runtime::language::Example;
 use simple_languages::registry;
 use wasm_bindgen::prelude::*;
 
@@ -91,14 +84,14 @@ pub fn languages() -> Vec<String> {
 }
 
 #[wasm_bindgen]
-pub fn report(language: &str, source: &str) -> Result<String, JsError> {
-    registry::report(language, source)
-        .ok_or_else(|| JsError::new(&format!("unknown language `{language}`")))
+pub fn modes() -> Vec<String> {
+    Command::ALL.iter().map(|c| c.name().to_string()).collect()
 }
 
 #[wasm_bindgen]
-pub fn modes() -> Vec<String> {
-    Command::ALL.iter().map(|c| c.name().to_string()).collect()
+pub fn report(language: &str, source: &str) -> Result<String, JsError> {
+    registry::report(language, source)
+        .ok_or_else(|| JsError::new(&format!("unknown language `{language}`")))
 }
 
 #[wasm_bindgen]
@@ -166,8 +159,7 @@ impl Playground {
     }
 
     pub fn submit(&mut self, line: &str) -> Result<JsValue, JsError> {
-        let dto = ReplyDto::from(self.inner.submit(line));
-        to_js(&dto)
+        to_js(&ReplyDto::from(self.inner.submit(line)))
     }
 
     pub fn examples(&self) -> Result<JsValue, JsError> {
