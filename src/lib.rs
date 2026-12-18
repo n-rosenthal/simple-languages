@@ -1,17 +1,1 @@
-//! Implementações das linguagens de *Types and Programming Languages* (TAPL).
-//  
-pub mod common;
-pub mod registry;
-
-//  arithmetic expressions
-pub mod arith;
-
-//  lambda calculus
-pub mod lambda;
-
-//  nameless terms (De Bruijn indices)
-pub mod nameless_terms;
-
-//  simply typed lambda calculus
-pub mod stlc;
-
+pub mod backbone;  pub mod languages;  pub mod registry;

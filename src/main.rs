@@ -1,6 +1,6 @@
-use simple_languages::common::language::Language;
-use simple_languages::common::semantics::run;
-use simple_languages::stlc::language::Stlc;
+use simple_languages::backbone::runtime::language::Language;
+use simple_languages::backbone::semantics::run;
+use simple_languages::languages::lambda::stlc::language::Stlc;
 
 fn main() {
     let source = std::env::args().nth(1).unwrap_or_else(|| {

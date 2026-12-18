@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use simple_languages::common::frontend::pretty::Doc;
-use simple_languages::stlc::ext_bridge::check_and_eval_ext;
-use simple_languages::stlc::extensions::{
+use simple_languages::backbone::render::pretty::Doc;
+use simple_languages::languages::lambda::stlc_ext::ext_bridge::check_and_eval_ext;
+use simple_languages::languages::lambda::stlc_ext::extensions::{
     eval_ext_with_fuel, ext_let_from_binder, type_check_ext, ExtEvalResult, ExtStore, ExtTerm,
     ExtType,
 };

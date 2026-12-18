@@ -12,8 +12,8 @@
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
 
-use simple_languages::common::driver::Command;
-use simple_languages::common::interpreter::{Interpreter, ReplyKind};
+use simple_languages::backbone::runtime::driver::Command;
+use simple_languages::backbone::runtime::interpreter::{Interpreter, ReplyKind};
 use simple_languages::registry;
 
 fn usage() -> String {

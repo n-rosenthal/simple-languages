@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use simple_languages::stlc::ext_programs::{
+use simple_languages::languages::lambda::stlc_ext::ext_programs::{
     ext_assign, ext_case, ext_deref, ext_fst, ext_let, ext_pair, ext_proj, ext_raise, ext_record,
     ext_ref, ext_snd, ext_try_catch, ext_unit, ext_var, ext_variant, run_ext_program,
 };
-use simple_languages::stlc::extensions::{
+use simple_languages::languages::lambda::stlc_ext::extensions::{
     type_check_ext, ExtEvalResult, ExtType, EXT_EXAMPLES,
 };
 

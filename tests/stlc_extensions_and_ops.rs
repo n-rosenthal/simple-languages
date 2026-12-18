@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use simple_languages::common::frontend::pretty::Doc;
-use simple_languages::stlc::extensions::{type_check_ext, ExtTerm, ExtType};
+use simple_languages::backbone::render::pretty::Doc;
+use simple_languages::languages::lambda::stlc_ext::extensions::{type_check_ext, ExtTerm, ExtType};
 
 #[test]
 fn pretty_doc_renders_without_panicking() {

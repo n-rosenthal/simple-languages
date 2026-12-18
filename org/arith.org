@@ -216,9 +216,9 @@ mesmo tempo, o que o leitor vê e o que o programa executa.
 
 ** mod.rs
 
-Raiz do módulo: reexporta as linguagens para que o resto do projeto escreva =crate::arith::Arith= ou =crate::arith::TypedArith=.
+Raiz do módulo: reexporta as linguagens para que o resto do projeto escreva =crate::languages::arith::Arith= ou =crate::languages::arith::TypedArith=.
 
-#+begin_src rust :tangle ../src/arith/mod.rs
+#+begin_src rust :tangle ../src/languages/arith/mod.rs
 //! Aritmética (TAPL, caps. 3 e 8): duas linguagens e uma família de variantes.
 //!
 //! * [`integer`]: inteiros de 64 bits e booleanos, com `+ - * < == && ||` e
@@ -249,7 +249,7 @@ pub use operator::BinaryOp;
 
 Os sete operadores binários e o que é só sintaxe neles: símbolo, =Display= e LaTeX. O /significado/ de cada operador (o que =+= faz com dois valores) fica em cada linguagem: =values.rs= em =integer= e =natural/terms.rs= em =natural=.
 
-#+begin_src rust :tangle ../src/arith/operator.rs
+#+begin_src rust :tangle ../src/languages/arith/operator.rs
 //! Os operadores binários, compartilhados pelas duas linguagens de `arith`.
 //!
 //! Os inteiros de 64 bits ([`integer`](super::integer)) e os naturais do
@@ -262,7 +262,7 @@ Os sete operadores binários e o que é só sintaxe neles: símbolo, =Display= e
 
 use std::fmt;
 
-use crate::common::ToLatex;
+use crate::backbone::ToLatex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BinaryOp {
@@ -287,8 +287,8 @@ impl BinaryOp {
         }
     }
 
-    pub const fn assoc(self) -> crate::common::frontend::Assoc {
-        crate::common::frontend::Assoc::Left
+    pub const fn assoc(self) -> crate::backbone::syntax::frontend::Assoc {
+        crate::backbone::syntax::frontend::Assoc::Left
     }
 
     pub const fn latex_str(self) -> &'static str {
@@ -356,7 +356,7 @@ Inteiros de 64 bits e booleanos.
 
 A linguagem =arith=. O scanner é o compartilhado (=LineScanner=); o resto do módulo reexporta as peças. O bloco de testes confere as sete leis do /backbone/ numa lista de amostras bem tipadas, mal tipadas, travadas e com estouro de 64 bits.
 
-#+begin_src rust :tangle ../src/arith/integer/mod.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/mod.rs
 //! Expressões aritméticas e booleanas (TAPL, caps. 3 e 8).
 
 pub mod lexer;
@@ -374,7 +374,7 @@ pub mod language;
 mod latex_impls;
 
 /// O scanner de `arith` é o compartilhado.
-pub use crate::common::source::{LineScanner as ArithScanner, ScanError};
+pub use crate::backbone::syntax::source::{LineScanner as ArithScanner, ScanError};
 
 pub use big_step::{ArithBigStep, EvalError, EvalRule};
 pub use compile::ArithCompiler;
@@ -390,11 +390,11 @@ pub use values::Value;
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/mod.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/mod.rs :padline yes
 #[cfg(test)]
 mod laws {
     use super::*;
-    use crate::common::language::{law_violations, Language};
+    use crate::backbone::runtime::language::{law_violations, Language};
 
     /// Termos de exemplo: bem tipados, mal tipados, travados e com estouro.
     const SAMPLES: &[&str] = &[
@@ -432,7 +432,7 @@ mod laws {
 
     #[test]
     fn well_typed_terms_never_get_stuck() {
-        use crate::common::semantics::{run, Typing};
+        use crate::backbone::semantics::{run, Typing};
 
         for source in SAMPLES {
             let term = Arith::parse(source).unwrap();
@@ -455,10 +455,10 @@ mod laws {
 
 Os tokens: um por símbolo, mais =Integer= e =Boolean= para os literais.
 
-#+begin_src rust :tangle ../src/arith/integer/token.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/token.rs
 //! Tokens de `arith`.
 
-use crate::common::frontend::Token;
+use crate::backbone::syntax::frontend::Token;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArithTokenType {
@@ -488,19 +488,19 @@ pub type ArithToken = Token<ArithTokenType>;
 
 O lexer é uma tabela (=LexSpec=) para o lexer genérico: palavras-chave, símbolos e o formato dos inteiros. Qualquer outra palavra é um erro, porque =arith= não tem variáveis.
 
-#+begin_src rust :tangle ../src/arith/integer/lexer.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/lexer.rs
 //! Lexer de `arith`: uma tabela para o lexer genérico.
 //!
 //! Tokens: inteiros, `true`/`false`, `if`/`then`/`else`, `+ - * <`, `==`,
 //! `&&`, `||` e parênteses. Qualquer outra palavra é um erro: `arith` não tem
 //! variáveis.
 
-use crate::common::frontend::{lex, LexSpec, Words};
-use crate::common::{Lexer, SourceLine};
+use crate::backbone::syntax::frontend::{lex, LexSpec, Words};
+use crate::backbone::{Lexer, SourceLine};
 
 use super::token::{ArithToken, ArithTokenType};
 
-pub use crate::common::frontend::LexError;
+pub use crate::backbone::syntax::frontend::LexError;
 
 use ArithTokenType as T;
 
@@ -554,12 +554,12 @@ impl Lexer for ArithLexer {
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/lexer.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/lexer.rs :padline yes
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arith::integer::ArithScanner;
-    use crate::common::Scanner;
+    use crate::languages::arith::integer::ArithScanner;
+    use crate::backbone::Scanner;
     use ArithTokenType::*;
 
     fn kinds(source: &str) -> Vec<ArithTokenType> {
@@ -615,7 +615,7 @@ mod tests {
 
     #[test]
     fn unknown_words_are_errors() {
-        use crate::common::Span;
+        use crate::backbone::Span;
 
         assert!(matches!(
             error("1 + foo"),
@@ -659,12 +659,12 @@ mod tests {
 
 O termo: literais, operadores binários e =if=. O impressor põe parênteses em todo operador binário (=(1 + 2)=) e em =if= usado como operando, porque o =else= engoliria o resto da expressão.
 
-#+begin_src rust :tangle ../src/arith/integer/terms.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/terms.rs
 use std::fmt;
 
-use crate::common::outline::Outline;
+use crate::backbone::render::outline::Outline;
 
-pub use crate::arith::operator::BinaryOp;
+pub use crate::languages::arith::operator::BinaryOp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
@@ -751,7 +751,7 @@ impl Term {
 
 O parser é uma descida recursiva sobre uma tabela de precedência (=LEVELS=): do mais fraco para o mais forte, =||=, =&&=, ~==~, =<=, =+ -=, =*=; todos associam à esquerda.
 
-#+begin_src rust :tangle ../src/arith/integer/parser.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/parser.rs
 //! Parser de `arith`: descida recursiva com uma tabela de precedência.
 //!
 //! ```text
@@ -764,16 +764,16 @@ O parser é uma descida recursiva sobre uma tabela de precedência (=LEVELS=): d
 //! `||`, `&&`, `==`, `<`, `+ -`, `*`. Um `if` como operando precisa de
 //! parênteses.
 
-use crate::common::frontend::{delimited, parse_binary, parse_complete, parse_integer, Level};
-use crate::common::Parser;
+use crate::backbone::syntax::frontend::{delimited, parse_binary, parse_complete, parse_integer, Level};
+use crate::backbone::Parser;
 
 use super::terms::{BinaryOp, Term};
 use super::token::{ArithToken, ArithTokenType};
 
 use ArithTokenType as T;
 
-pub type TokenStream<'a> = crate::common::frontend::TokenStream<'a, ArithTokenType>;
-pub type ParseError = crate::common::frontend::ParseError<ArithTokenType>;
+pub type TokenStream<'a> = crate::backbone::syntax::frontend::TokenStream<'a, ArithTokenType>;
+pub type ParseError = crate::backbone::syntax::frontend::ParseError<ArithTokenType>;
 
 pub(super) const LEVELS: &[Level<ArithTokenType, BinaryOp>] = &[
     Level::left(&[(T::Or, BinaryOp::Or)]),
@@ -841,12 +841,12 @@ impl Parser for ArithParser {
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/parser.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/parser.rs :padline yes
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arith::integer::{ArithLexer, ArithScanner};
-    use crate::common::{Lexer, Scanner};
+    use crate::languages::arith::integer::{ArithLexer, ArithScanner};
+    use crate::backbone::{Lexer, Scanner};
 
     fn parse(source: &str) -> Result<Term, ParseError> {
         let lines = ArithScanner::scan(source).unwrap();
@@ -984,12 +984,12 @@ mod tests {
 
 As posições dos subtermos: o mesmo parser, escrito de novo sobre uma =SpanTree= (a árvore de spans, com a forma de =Term::outline=) em vez de =Term=. Os termos não guardam posições; é daqui que a página tira o =^= sob o subtermo de um erro de tipo.
 
-#+begin_src rust :tangle ../src/arith/integer/spans.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/spans.rs
 //! Posições dos subtermos de `arith`: o parser de [`super::parser`] com
 //! [`SpanTree`] no lugar de `Term` (mesma forma que `Term::outline`).
 
-use crate::common::frontend::parse_binary;
-use crate::common::outline::SpanTree;
+use crate::backbone::syntax::frontend::parse_binary;
+use crate::backbone::render::outline::SpanTree;
 
 use super::parser::{LEVELS, ParseError, TokenStream};
 use super::token::ArithTokenType as T;
@@ -1020,7 +1020,7 @@ fn primary(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
 pub fn spans(source: &str) -> Option<SpanTree> {
     use super::lexer::ArithLexer;
     use super::ArithScanner;
-    crate::common::outline::spans_of::<ArithScanner, ArithLexer, T>(source, term)
+    crate::backbone::render::outline::spans_of::<ArithScanner, ArithLexer, T>(source, term)
 }
 
 /// `( termo )`, com o span do grupo incluindo os parênteses.
@@ -1039,7 +1039,7 @@ fn group(
 
 Os tipos: =Integer= e =Boolean=.
 
-#+begin_src rust :tangle ../src/arith/integer/types.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/types.rs
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1062,7 +1062,7 @@ impl fmt::Display for Type {
 
 Valores e a tabela de casos dos operadores (as regras $\delta$). =apply= devolve =None= quando os operandos não servem ao operador, e cada semântica decide o que isso significa: travar ou falhar. A aritmética dá a volta em 64 bits ([[*Dois domínios numéricos]]).
 
-#+begin_src rust :tangle ../src/arith/integer/values.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/values.rs
 use std::fmt;
 
 use super::terms::{BinaryOp, Term};
@@ -1118,7 +1118,7 @@ pub fn apply(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Value> {
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/values.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/values.rs :padline yes
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1162,14 +1162,14 @@ mod tests {
 
 Tipagem: o julgamento $\vdash t : T$, sem contexto, porque os termos são fechados. =T-Eq= é polimórfico: compara dois inteiros ou dois booleanos.
 
-#+begin_src rust :tangle ../src/arith/integer/typing.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/typing.rs
 //! Tipagem de `arith`: o julgamento `⊢ t : T` (termos fechados, sem Γ).
 
 use std::fmt;
 
-use crate::common::semantics::{Derivation, Typed, Typing, TypingDerivation};
+use crate::backbone::semantics::{Derivation, Typed, Typing, TypingDerivation};
 
-use crate::common::outline::Located;
+use crate::backbone::render::outline::Located;
 
 use super::terms::{BinaryOp, Term};
 use super::types::Type;
@@ -1177,7 +1177,7 @@ use super::types::Type;
 
 Regras de inferência (o texto das regras é o código e o LaTeX):
 
-#+begin_src rust :tangle ../src/arith/integer/typing.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/typing.rs :padline yes
 crate::rules! {
     pub enum TypingRule {
         Integer => "T-Int" { [] => r"\vdash n : \mathsf{Integer}" },
@@ -1219,7 +1219,7 @@ crate::rules! {
 
 O erro de tipo e o verificador. O erro descreve o *primeiro* problema encontrado.
 
-#+begin_src rust :tangle ../src/arith/integer/typing.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/typing.rs :padline yes
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeError {
     /// Operandos incompatíveis com o operador.
@@ -1350,7 +1350,7 @@ impl ArithTyping {
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/typing.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/typing.rs :padline yes
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1475,13 +1475,13 @@ mod tests {
 
 Semântica estrutural, da esquerda para a direita: =E-Bin1= reduz o operando esquerdo, =E-Bin2= o direito (quando o esquerdo já é valor) e =E-BinConst= calcula. Um termo em que nenhuma regra se aplica está travado, e isso é resultado, não erro.
 
-#+begin_src rust :tangle ../src/arith/integer/small_step.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/small_step.rs
 //! Semântica estrutural de `arith` (TAPL, cap. 3), esquerda para a direita.
 //!
 //! Um termo em que nenhuma regra se aplica e que não é valor (`true + 1`,
 //! `if 1 then ...`) está *travado*: é um resultado normal, não um erro.
 
-use crate::common::semantics::{Path, Step, Transition};
+use crate::backbone::semantics::{Path, Step, Transition};
 
 use super::terms::Term;
 use super::values::{apply, Value};
@@ -1489,7 +1489,7 @@ use super::values::{apply, Value};
 
 Regras de inferência (o texto das regras é o código e o LaTeX):
 
-#+begin_src rust :tangle ../src/arith/integer/small_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/small_step.rs :padline yes
 crate::rules! {
     pub enum SmallStepRule {
         /// t1 → t1'  ⟹  t1 op t2 → t1' op t2
@@ -1523,7 +1523,7 @@ crate::rules! {
 
 A implementação procura a regra mais externa aplicável. Ela não monta uma =Transition= a cada nível de congruência, porque numa cadeia =1 + 1 + ... + 1= isso custaria $O(n^2)$ por passo.
 
-#+begin_src rust :tangle ../src/arith/integer/small_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/small_step.rs :padline yes
 pub struct ArithSmallStep;
 
 fn value_of(term: &Term) -> Option<Value> {
@@ -1606,12 +1606,12 @@ impl Step for ArithSmallStep {
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/small_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/small_step.rs :padline yes
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arith::integer::terms::BinaryOp;
-    use crate::common::semantics::run;
+    use crate::languages::arith::integer::terms::BinaryOp;
+    use crate::backbone::semantics::run;
 
     fn int(n: i64) -> Term {
         Term::integer(n)
@@ -1725,7 +1725,7 @@ mod tests {
 
 Semântica natural: $t \Downarrow v$. Aqui a ausência de regra é erro (não há derivação), ao contrário da estrutural.
 
-#+begin_src rust :tangle ../src/arith/integer/big_step.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/big_step.rs
 //! Semântica natural de `arith`: `t ⇓ v`.
 //!
 //! Aqui "nenhuma regra se aplica" é um erro (não há derivação), ao
@@ -1733,7 +1733,7 @@ Semântica natural: $t \Downarrow v$. Aqui a ausência de regra é erro (não h�
 
 use std::fmt;
 
-use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation};
+use crate::backbone::semantics::{BigStep, Derivation, Eval, EvalDerivation};
 
 use super::terms::{BinaryOp, Term};
 use super::values::{apply, Value};
@@ -1741,7 +1741,7 @@ use super::values::{apply, Value};
 
 Regras de inferência (o texto das regras é o código e o LaTeX):
 
-#+begin_src rust :tangle ../src/arith/integer/big_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/big_step.rs :padline yes
 crate::rules! {
     pub enum EvalRule {
         Integer => "E-Int" { [] => r"n \Downarrow n" },
@@ -1781,7 +1781,7 @@ crate::rules! {
 
 Os erros de avaliação e o avaliador, que constrói a árvore de derivação.
 
-#+begin_src rust :tangle ../src/arith/integer/big_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/big_step.rs :padline yes
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EvalError {
     /// Operandos de tipo errado para o operador.
@@ -1878,7 +1878,7 @@ impl BigStep for ArithBigStep {
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/big_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/big_step.rs :padline yes
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1975,7 +1975,7 @@ mod tests {
 
 Compilação para a máquina virtual: =a op b= vira =a; b; prim= (esquerda antes da direita) e =if= vira =cond; branch=, em que só o ramo escolhido executa.
 
-#+begin_src rust :tangle ../src/arith/integer/compile.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/compile.rs
 //! Compilação de `arith` para a linguagem de máquina compartilhada.
 //!
 //! Os operadores são estritos e avaliam a esquerda antes da direita, como
@@ -1984,7 +1984,7 @@ Compilação para a máquina virtual: =a op b= vira =a; b; prim= (esquerda antes
 
 use std::convert::Infallible;
 
-use crate::common::machine::{code, Compile, Instr, Prim, Program, Value as MachineValue};
+use crate::backbone::machine::{code, Compile, Instr, Prim, Program, Value as MachineValue};
 
 use super::terms::{BinaryOp, Term};
 use super::values::Value;
@@ -2049,12 +2049,12 @@ impl Compile for ArithCompiler {
 
 Testes que já existiam (nenhum foi acrescentado):
 
-#+begin_src rust :tangle ../src/arith/integer/compile.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/integer/compile.rs :padline yes
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::machine::Vm;
-    use crate::common::machine::Machine;
+    use crate::backbone::machine::Vm;
+    use crate::backbone::machine::Machine;
 
     fn int(n: i64) -> Term {
         Term::integer(n)
@@ -2118,8 +2118,8 @@ mod tests {
 
 LaTeX de termos, tipos e valores, para o comando =latex= e para a página web.
 
-#+begin_src rust :tangle ../src/arith/integer/latex_impls.rs
-use crate::common::ToLatex;
+#+begin_src rust :tangle ../src/languages/arith/integer/latex_impls.rs
+use crate::backbone::ToLatex;
 
 use super::terms::Term;
 use super::types::Type;
@@ -2169,13 +2169,13 @@ impl ToLatex for Term {
 
 O pacote =Language=: um tipo marcador cujos tipos associados apontam para cada semântica. O driver, o CLI, o REPL e as leis são escritos uma vez, sobre =Language=. =Definitions = NoDefinitions=: =arith= não tem variáveis.
 
-#+begin_src rust :tangle ../src/arith/integer/language.rs
+#+begin_src rust :tangle ../src/languages/arith/integer/language.rs
 //! `arith` como instância de [`Language`].
 
-use crate::common::frontend::{parse_source, FrontendError};
-use crate::common::language::{Example, Language, Syntax};
-use crate::common::semantics::substitution::NoDefinitions;
-use crate::common::source::ScanError;
+use crate::backbone::syntax::frontend::{parse_source, FrontendError};
+use crate::backbone::runtime::language::{Example, Language, Syntax};
+use crate::backbone::semantics::substitution::NoDefinitions;
+use crate::backbone::syntax::source::ScanError;
 
 use super::big_step::ArithBigStep;
 use super::compile::ArithCompiler;
@@ -2227,22 +2227,22 @@ const SYNTAX: &[Syntax] = &[
 ];
 
 impl Language for Arith {
-    fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
+    fn spans(source: &str) -> Option<crate::backbone::render::outline::SpanTree> {
         super::spans::spans(source)
     }
 
-    fn outline(term: &Self::Term) -> Option<crate::common::outline::Outline> {
+    fn outline(term: &Self::Term) -> Option<crate::backbone::render::outline::Outline> {
         Some(term.outline())
     }
 
     const NAME: &'static str = "arith";
     const FAMILY: &'static str = "arith";
     const FAMILY_TITLE: &'static str = "Arithmetic and Booleans";
-    const AXES: &'static [crate::common::language::AxisValue] = &[
-        crate::common::language::AxisValue::new("domain", "integer-64"),
-        crate::common::language::AxisValue::new("typing", "typed"),
-        crate::common::language::AxisValue::new("extensions", "core"),
-        crate::common::language::AxisValue::new("order", "left-to-right"),
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue] = &[
+        crate::backbone::runtime::language::AxisValue::new("domain", "integer-64"),
+        crate::backbone::runtime::language::AxisValue::new("typing", "typed"),
+        crate::backbone::runtime::language::AxisValue::new("extensions", "core"),
+        crate::backbone::runtime::language::AxisValue::new("order", "left-to-right"),
     ];
     const DESCRIPTION: &'static str =
         "integers, booleans, + - * < == && ||, if/then/else (TAPL chs. 3 and 8)";
@@ -2282,7 +2282,7 @@ Naturais do livro e as suas extensões.
 
 A raiz da família. Os /aliases/ no fim são as linguagens registradas no CLI; todos são instâncias de [[*natural/language.rs][=Family<V>=]].
 
-#+begin_src rust :tangle ../src/arith/natural/mod.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/mod.rs
 //! Booleanos e números naturais (TAPL, caps. 3 e 8), e as suas extensões.
 //!
 //! É a linguagem do livro: `true`, `false`, `if`, `0`, `succ`, `pred` e
@@ -2310,7 +2310,7 @@ pub mod language;
 mod latex_impls;
 
 /// O scanner é o compartilhado.
-pub use crate::common::source::{LineScanner as TypedArithScanner, ScanError};
+pub use crate::backbone::syntax::source::{LineScanner as TypedArithScanner, ScanError};
 
 pub use big_step::{EvalError, EvalRule, TypedArithBigStep};
 pub use compile::{CompileError, TypedArithCompiler};
@@ -2323,7 +2323,7 @@ pub use typing::{TypeError, TypedArithTyping, TypingRule};
 pub use types::Type;
 pub use variant::{Extended, Mixed, Plain, Typed, Variant};
 
-use crate::common::semantics::{LeftToRight, RightToLeft};
+use crate::backbone::semantics::{LeftToRight, RightToLeft};
 
 /// `untyped-arith` (TAPL cap. 3).
 pub type UntypedArith = Family<Plain>;
@@ -2342,10 +2342,10 @@ pub type ArithExtensionsMixed = Family<Extended<Mixed, Mixed>>;
 
 Os tokens da família. Os últimos (=Not=, =Plus=, ..., =OrOr=) só existem nas linguagens com as extensões.
 
-#+begin_src rust :tangle ../src/arith/natural/token.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/token.rs
 //! Tokens de `typed-arith` e das suas extensões.
 
-use crate::common::frontend::Token;
+use crate::backbone::syntax::frontend::Token;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypedArithTokenType {
@@ -2387,19 +2387,19 @@ pub type TypedArithToken = Token<TypedArithTokenType>;
 
 Dois lexers por duas tabelas: =BASE= (o cálculo do livro) e =EXTENDED= (com as extensões). É aqui que a /extensão/ acontece: o lexer da linguagem básica rejeita =+=, então todo termo dela é, sem conversão, um termo da estendida.
 
-#+begin_src rust :tangle ../src/arith/natural/lexer.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/lexer.rs
 //! Lexers de `typed-arith` e das suas extensões: duas tabelas para o lexer
 //! genérico. A base conhece numerais, `true`/`false`, `if`/`then`/`else`,
 //! `succ`/`pred`/`iszero` e parênteses; a estendida acrescenta `not`,
 //! `+ - * < == && ||`. Qualquer outra palavra é um erro: a linguagem não tem
 //! variáveis. Uma linguagem *sem* a extensão rejeita `+` já no lexer.
 
-use crate::common::frontend::{lex, LexSpec, Words};
-use crate::common::{Lexer, SourceLine};
+use crate::backbone::syntax::frontend::{lex, LexSpec, Words};
+use crate::backbone::{Lexer, SourceLine};
 
 use super::token::{TypedArithToken, TypedArithTokenType};
 
-pub use crate::common::frontend::LexError;
+pub use crate::backbone::syntax::frontend::LexError;
 
 use TypedArithTokenType as T;
 
@@ -2486,7 +2486,7 @@ impl Lexer for ExtendedLexer {
 
 O termo único da família, os operadores com os seus casos (=apply=) e a lista de construções para as relações de ordem (=Construct=). Os numerais são cadeias de =succ=, e a soma e o produto saturam em =MAX_NAT=.
 
-#+begin_src rust :tangle ../src/arith/natural/terms.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/terms.rs
 //! Termos de `typed-arith` (TAPL, fig. 3-2) e das suas extensões.
 //!
 //! ```text
@@ -2503,8 +2503,8 @@ O termo único da família, os operadores com os seus casos (=apply=) e a lista 
 use std::fmt;
 
 use super::types::Type;
-use crate::common::outline::Outline;
-use crate::common::semantics::order::OrderPolicy;
+use crate::backbone::render::outline::Outline;
+use crate::backbone::semantics::order::OrderPolicy;
 
 /// O maior valor que as operações `+` e `*` produzem. Os numerais são cadeias
 /// de `succ`, e uma conta como `100 * 100` criaria um termo de 10 000 níveis,
@@ -2530,8 +2530,8 @@ pub enum Construct {
 
 Os operadores vêm de [[*operator.rs]]; aqui só se acrescenta o significado sobre naturais.
 
-#+begin_src rust :tangle ../src/arith/natural/terms.rs :padline yes
-pub use crate::arith::operator::BinaryOp;
+#+begin_src rust :tangle ../src/languages/arith/natural/terms.rs :padline yes
+pub use crate::languages::arith::operator::BinaryOp;
 
 impl BinaryOp {
     pub fn construct(self) -> Construct {
@@ -2586,7 +2586,7 @@ impl BinaryOp {
 
 O termo, os construtores, os predicados de valor e o impressor.
 
-#+begin_src rust :tangle ../src/arith/natural/terms.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/terms.rs :padline yes
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
     True,
@@ -2738,7 +2738,7 @@ impl fmt::Display for Term {
 }
 
 /// A ordem em que `construct` visita os filhos, sob a política `P`.
-pub fn order_of<P: OrderPolicy<Construct>>(construct: Construct) -> crate::common::semantics::Order {
+pub fn order_of<P: OrderPolicy<Construct>>(construct: Construct) -> crate::backbone::semantics::Order {
     P::order(&construct)
 }
 
@@ -2769,14 +2769,14 @@ impl Term {
 
 As posições dos subtermos, como em [[*integer/spans.rs]]. Um numeral =n= vira a cadeia =succ^n 0=, e todos os nós dela levam o span do numeral; um grupo entre parênteses inclui os parênteses.
 
-#+begin_src rust :tangle ../src/arith/natural/spans.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/spans.rs
 //! Posições dos subtermos de `typed-arith`: o mesmo parser de [`super::parser`],
 //! com [`SpanTree`] no lugar de `Term`. A forma da árvore é a de
 //! [`Term::outline`](super::terms::Term::outline); um numeral `n` vira a
 //! cadeia `succ^n 0`, todos os nós com o span do numeral.
 
-use crate::common::frontend::{parse_binary, parse_integer};
-use crate::common::outline::SpanTree;
+use crate::backbone::syntax::frontend::{parse_binary, parse_integer};
+use crate::backbone::render::outline::SpanTree;
 
 use super::parser::{ParseError, TokenStream, LEVELS, MAX_NUMERAL};
 use super::token::TypedArithTokenType as T;
@@ -2836,9 +2836,9 @@ pub fn spans(source: &str, extended: bool) -> Option<SpanTree> {
     use super::lexer::{ExtendedLexer, TypedArithLexer};
     use super::TypedArithScanner;
     if extended {
-        crate::common::outline::spans_of::<TypedArithScanner, ExtendedLexer, T>(source, term)
+        crate::backbone::render::outline::spans_of::<TypedArithScanner, ExtendedLexer, T>(source, term)
     } else {
-        crate::common::outline::spans_of::<TypedArithScanner, TypedArithLexer, T>(source, term)
+        crate::backbone::render::outline::spans_of::<TypedArithScanner, TypedArithLexer, T>(source, term)
     }
 }
 
@@ -2858,7 +2858,7 @@ fn group(
 
 Os tipos: =Bool= e =Nat=.
 
-#+begin_src rust :tangle ../src/arith/natural/types.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/types.rs
 //! Tipos de `typed-arith`: `Bool` e `Nat`.
 
 use std::fmt;
@@ -2883,7 +2883,7 @@ impl fmt::Display for Type {
 
 Mesmo parser para toda a família: os operadores binários só aparecem se o lexer os produzir. Um numeral =n= vira =succ^n 0=, com =n= no máximo 100.
 
-#+begin_src rust :tangle ../src/arith/natural/parser.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/parser.rs
 //! Parser de `typed-arith` e das suas extensões.
 //!
 //! ```text
@@ -2898,17 +2898,17 @@ Mesmo parser para toda a família: os operadores binários só aparecem se o lex
 //! `== <`, `+ -`, `*`. Os operadores binários só aparecem se o lexer os produzir
 //! (linguagens com a extensão). Um numeral `n` é açúcar para `succ^n 0`.
 
-use crate::common::frontend::{
+use crate::backbone::syntax::frontend::{
     delimited, parse_binary, parse_complete, parse_integer, parse_prefix, Level, ParseError as Error,
 };
-use crate::common::Parser;
+use crate::backbone::Parser;
 
 use super::terms::{BinaryOp, Term};
 use super::token::{TypedArithToken, TypedArithTokenType};
 
 use TypedArithTokenType as T;
 
-pub type TokenStream<'a> = crate::common::frontend::TokenStream<'a, TypedArithTokenType>;
+pub type TokenStream<'a> = crate::backbone::syntax::frontend::TokenStream<'a, TypedArithTokenType>;
 pub type ParseError = Error<TypedArithTokenType>;
 
 /// O maior numeral aceito: `n` vira `n` nós `succ`, e termos muito
@@ -3016,7 +3016,7 @@ impl Parser for TypedArithParser {
 
 O coração da família. Uma =Variant= diz o que cada linguagem escolhe: se aceita extensões, qual política de ordem usa para avaliar (=Eval=) e para tipar (=Check=), e qual é o seu sistema de tipos. =Mixed= é uma política de demonstração, com uma ordem por operador.
 
-#+begin_src rust :tangle ../src/arith/natural/variant.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/variant.rs
 //! As variantes da família: o que muda de uma linguagem para outra.
 //!
 //! A família `typed-arith` tem um núcleo (termos, parser, as três
@@ -3037,18 +3037,18 @@ O coração da família. Uma =Variant= diz o que cada linguagem escolhe: se acei
 use std::fmt::Display;
 use std::marker::PhantomData;
 
-use crate::common::language::Example;
-use crate::common::semantics::{
+use crate::backbone::runtime::language::Example;
+use crate::backbone::semantics::{
     LeftToRight, NoTyping, Order, OrderPolicy, RightToLeft, Typing, Untyped,
 };
-use crate::common::ToLatex;
+use crate::backbone::ToLatex;
 
 use super::terms::{Construct, Term};
 use super::typing::TypedArithTyping;
 use super::types::Type;
 
 pub trait Variant: Sized + 'static {
-    const AXES: &'static [crate::common::language::AxisValue];
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue];
     /// O nome da linguagem no CLI.
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
@@ -3096,7 +3096,7 @@ impl OrderPolicy<Construct> for Mixed {
 
 Os exemplos mostrados pelo REPL (=:examples=) e pela página web.
 
-#+begin_src rust :tangle ../src/arith/natural/variant.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/variant.rs :padline yes
 const BASE_EXAMPLES: &[Example] = &[
     Example { title: "Um numeral", source: "3" },
     Example { title: "Sucessor e predecessor", source: "pred (succ (succ 0))" },
@@ -3134,14 +3134,14 @@ const EXTENDED_EXAMPLES: &[Example] = &[
 
 As cinco variantes. Cada uma é um tipo marcador e um =impl Variant=.
 
-#+begin_src rust :tangle ../src/arith/natural/variant.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/variant.rs :padline yes
 impl Variant for Plain {
     const NAME: &'static str = "untyped-arith";
-    const AXES: &'static [crate::common::language::AxisValue] = &[
-        crate::common::language::AxisValue::new("domain", "natural"),
-        crate::common::language::AxisValue::new("typing", "untyped"),
-        crate::common::language::AxisValue::new("extensions", "none"),
-        crate::common::language::AxisValue::new("order", "left-to-right"),
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue] = &[
+        crate::backbone::runtime::language::AxisValue::new("domain", "natural"),
+        crate::backbone::runtime::language::AxisValue::new("typing", "untyped"),
+        crate::backbone::runtime::language::AxisValue::new("extensions", "none"),
+        crate::backbone::runtime::language::AxisValue::new("order", "left-to-right"),
     ];
     const DESCRIPTION: &'static str =
         "untyped booleans and naturals (TAPL ch. 3): true, false, if, 0, succ, pred, iszero; a numeral n is sugar for succ^n 0";
@@ -3159,11 +3159,11 @@ impl Variant for Plain {
 
 impl Variant for Typed {
     const NAME: &'static str = "typed-arith";
-    const AXES: &'static [crate::common::language::AxisValue] = &[
-        crate::common::language::AxisValue::new("domain", "natural"),
-        crate::common::language::AxisValue::new("typing", "typed"),
-        crate::common::language::AxisValue::new("extensions", "none"),
-        crate::common::language::AxisValue::new("order", "left-to-right"),
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue] = &[
+        crate::backbone::runtime::language::AxisValue::new("domain", "natural"),
+        crate::backbone::runtime::language::AxisValue::new("typing", "typed"),
+        crate::backbone::runtime::language::AxisValue::new("extensions", "none"),
+        crate::backbone::runtime::language::AxisValue::new("order", "left-to-right"),
     ];
     const DESCRIPTION: &'static str =
         "typed booleans and naturals (TAPL chs. 3 and 8): true, false, if, 0, succ, pred, iszero; a numeral n is sugar for succ^n 0";
@@ -3181,11 +3181,11 @@ impl Variant for Typed {
 
 impl Variant for Extended<LeftToRight, LeftToRight> {
     const NAME: &'static str = "arith-extensions";
-    const AXES: &'static [crate::common::language::AxisValue] = &[
-        crate::common::language::AxisValue::new("domain", "natural"),
-        crate::common::language::AxisValue::new("typing", "typed"),
-        crate::common::language::AxisValue::new("extensions", "full"),
-        crate::common::language::AxisValue::new("order", "left-to-right"),
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue] = &[
+        crate::backbone::runtime::language::AxisValue::new("domain", "natural"),
+        crate::backbone::runtime::language::AxisValue::new("typing", "typed"),
+        crate::backbone::runtime::language::AxisValue::new("extensions", "full"),
+        crate::backbone::runtime::language::AxisValue::new("order", "left-to-right"),
     ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; operands are evaluated and type-checked left to right";
@@ -3203,11 +3203,11 @@ impl Variant for Extended<LeftToRight, LeftToRight> {
 
 impl Variant for Extended<RightToLeft, RightToLeft> {
     const NAME: &'static str = "arith-extensions-rtl";
-    const AXES: &'static [crate::common::language::AxisValue] = &[
-        crate::common::language::AxisValue::new("domain", "natural"),
-        crate::common::language::AxisValue::new("typing", "typed"),
-        crate::common::language::AxisValue::new("extensions", "full"),
-        crate::common::language::AxisValue::new("order", "right-to-left"),
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue] = &[
+        crate::backbone::runtime::language::AxisValue::new("domain", "natural"),
+        crate::backbone::runtime::language::AxisValue::new("typing", "typed"),
+        crate::backbone::runtime::language::AxisValue::new("extensions", "full"),
+        crate::backbone::runtime::language::AxisValue::new("order", "right-to-left"),
     ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; operands are evaluated and type-checked right to left";
@@ -3225,11 +3225,11 @@ impl Variant for Extended<RightToLeft, RightToLeft> {
 
 impl Variant for Extended<Mixed, Mixed> {
     const NAME: &'static str = "arith-extensions-mixed";
-    const AXES: &'static [crate::common::language::AxisValue] = &[
-        crate::common::language::AxisValue::new("domain", "natural"),
-        crate::common::language::AxisValue::new("typing", "typed"),
-        crate::common::language::AxisValue::new("extensions", "full"),
-        crate::common::language::AxisValue::new("order", "mixed"),
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue] = &[
+        crate::backbone::runtime::language::AxisValue::new("domain", "natural"),
+        crate::backbone::runtime::language::AxisValue::new("typing", "typed"),
+        crate::backbone::runtime::language::AxisValue::new("extensions", "full"),
+        crate::backbone::runtime::language::AxisValue::new("order", "mixed"),
     ];
     const DESCRIPTION: &'static str =
         "typed-arith plus not, + - * < == && ||; one order per operator: + and * right to left, the rest left to right; if is checked branches first";
@@ -3250,7 +3250,7 @@ impl Variant for Extended<Mixed, Mixed> {
 
 Tipagem da figura 8-2, mais as regras das extensões. A ordem em que os subtermos são examinados é a =Check= da variante: só muda qual erro de tipo é reportado primeiro. Um termo é bem tipado, com o mesmo tipo, em qualquer ordem.
 
-#+begin_src rust :tangle ../src/arith/natural/typing.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/typing.rs
 //! Tipagem de `typed-arith` (TAPL, fig. 8-2) e das suas extensões: `⊢ t : T`.
 //!
 //! A ordem em que os subtermos são examinados é a `V::Check` da variante:
@@ -3260,9 +3260,9 @@ Tipagem da figura 8-2, mais as regras das extensões. A ordem em que os subtermo
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::common::semantics::{Derivation, OrderPolicy, Typed as TypedJudgment, Typing, TypingDerivation};
+use crate::backbone::semantics::{Derivation, OrderPolicy, Typed as TypedJudgment, Typing, TypingDerivation};
 
-use crate::common::outline::Located;
+use crate::backbone::render::outline::Located;
 
 use super::terms::Term;
 use super::types::Type;
@@ -3271,7 +3271,7 @@ use super::variant::{Typed, Variant};
 
 Regras de inferência (o texto das regras é o código e o LaTeX):
 
-#+begin_src rust :tangle ../src/arith/natural/typing.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/typing.rs :padline yes
 crate::rules! {
     pub enum TypingRule {
         True => "T-True" { [] => r"\vdash \mathsf{true} : \mathsf{Bool}" },
@@ -3375,7 +3375,7 @@ impl std::error::Error for TypeError {}
 
 O verificador.
 
-#+begin_src rust :tangle ../src/arith/natural/typing.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/typing.rs :padline yes
 pub struct TypedArithTyping<V = Typed>(PhantomData<fn() -> V>);
 
 impl<V: Variant> TypedArithTyping<V> {
@@ -3523,7 +3523,7 @@ impl<V: Variant> TypedArithTyping<V> {
 
 Semântica estrutural da figura 3-2 e as regras das extensões. =E-Op1= reduz o operando que a ordem visita primeiro, =E-Op2= o outro, e com os dois valores o operador calcula (=E-Plus=, =E-Times=, ...).
 
-#+begin_src rust :tangle ../src/arith/natural/small_step.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/small_step.rs
 //! Semântica estrutural de `typed-arith` (TAPL, fig. 3-2) e das suas extensões.
 //!
 //! ```text
@@ -3551,7 +3551,7 @@ Semântica estrutural da figura 3-2 e as regras das extensões. =E-Op1= reduz o 
 
 use std::marker::PhantomData;
 
-use crate::common::semantics::{OrderPolicy, Path, Step, Transition};
+use crate::backbone::semantics::{OrderPolicy, Path, Step, Transition};
 
 use super::terms::{BinaryOp, Term};
 use super::variant::{Typed, Variant};
@@ -3559,7 +3559,7 @@ use super::variant::{Typed, Variant};
 
 Regras de inferência (o texto das regras é o código e o LaTeX):
 
-#+begin_src rust :tangle ../src/arith/natural/small_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/small_step.rs :padline yes
 crate::rules! {
     pub enum StepRule {
         IfTrue => "E-IfTrue" {
@@ -3638,7 +3638,7 @@ impl StepRule {
 
 A implementação. É no caso =Binary= de =reduce= que a ordem entra: =left_first= escolhe qual operando é o primeiro, e =reduced_is_left= recoloca o operando reduzido no lado certo.
 
-#+begin_src rust :tangle ../src/arith/natural/small_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/small_step.rs :padline yes
 pub struct TypedArithSmallStep<V = Typed>(PhantomData<fn() -> V>);
 
 impl<V: Variant> TypedArithSmallStep<V> {
@@ -3754,7 +3754,7 @@ impl<V: Variant> Step for TypedArithSmallStep<V> {
 
 Semântica natural (exercício 3.5.17), mais as extensões. Num operador binário, os operandos são avaliados na ordem da variante, e o primeiro erro é o do operando visitado primeiro.
 
-#+begin_src rust :tangle ../src/arith/natural/big_step.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/big_step.rs
 //! Semântica natural de `typed-arith` e das suas extensões: `t ⇓ v`
 //! (TAPL, exercício 3.5.17).
 //!
@@ -3784,7 +3784,7 @@ Semântica natural (exercício 3.5.17), mais as extensões. Num operador binári
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::common::semantics::{BigStep, Derivation, Eval, EvalDerivation, OrderPolicy};
+use crate::backbone::semantics::{BigStep, Derivation, Eval, EvalDerivation, OrderPolicy};
 
 use super::terms::{BinaryOp, Term};
 use super::variant::{Typed, Variant};
@@ -3792,7 +3792,7 @@ use super::variant::{Typed, Variant};
 
 Regras de inferência (o texto das regras é o código e o LaTeX):
 
-#+begin_src rust :tangle ../src/arith/natural/big_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/big_step.rs :padline yes
 crate::rules! {
     pub enum EvalRule {
         Value => "B-Value" { [] => r"v \Downarrow v" },
@@ -3879,7 +3879,7 @@ impl EvalRule {
 
 Erros de avaliação e o avaliador.
 
-#+begin_src rust :tangle ../src/arith/natural/big_step.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/big_step.rs :padline yes
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EvalError {
     /// A condição de um `if` não avaliou para um booleano.
@@ -4048,7 +4048,7 @@ impl<V: Variant> BigStep for TypedArithBigStep<V> {
 
 Compilação. Numerais e booleanos viram inteiros e booleanos da máquina. O operador binário empilha os operandos na ordem da variante. Da direita para a esquerda, a máquina não tem como avaliar =b= antes de =a= com =a= por baixo, então se emite =(closure: a; #0; ⊕); b; apply=, e =a= não tem variáveis livres, o que torna o truque correto.
 
-#+begin_src rust :tangle ../src/arith/natural/compile.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/compile.rs
 //! Compilação de `typed-arith` e das suas extensões para a linguagem de
 //! máquina compartilhada.
 //!
@@ -4079,8 +4079,8 @@ Compilação. Numerais e booleanos viram inteiros e booleanos da máquina. O ope
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::common::machine::{code, Compile, Instr, Prim, Program, Value as MachineValue};
-use crate::common::semantics::OrderPolicy;
+use crate::backbone::machine::{code, Compile, Instr, Prim, Program, Value as MachineValue};
+use crate::backbone::semantics::OrderPolicy;
 
 use super::terms::{BinaryOp, Term, MAX_NAT};
 use super::variant::{Typed, Variant};
@@ -4115,7 +4115,7 @@ fn prim(op: BinaryOp) -> Prim {
 
 As closures de pós-processamento: =saturate= (soma e produto) e =floor_at_zero= (subtração truncada). A máquina não conhece =MAX_NAT=, então a emulação é código da máquina.
 
-#+begin_src rust :tangle ../src/arith/natural/compile.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/compile.rs :padline yes
 /// `x ↦ min(x, MAX_NAT)`, o corpo de uma closure.
 fn saturate() -> Vec<Instr> {
     vec![
@@ -4139,7 +4139,7 @@ fn floor_at_zero() -> Vec<Instr> {
 
 O compilador. O caso =Binary= é onde a ordem decide a sequência de instruções.
 
-#+begin_src rust :tangle ../src/arith/natural/compile.rs :padline yes
+#+begin_src rust :tangle ../src/languages/arith/natural/compile.rs :padline yes
 impl<V: Variant> TypedArithCompiler<V> {
     fn go(term: &Term, out: &mut Vec<Instr>) {
         match term {
@@ -4249,8 +4249,8 @@ impl<V: Variant> Compile for TypedArithCompiler<V> {
 
 LaTeX de termos e tipos. Os numerais saem como número (=3=), não como =succ succ succ 0=.
 
-#+begin_src rust :tangle ../src/arith/natural/latex_impls.rs
-use crate::common::ToLatex;
+#+begin_src rust :tangle ../src/languages/arith/natural/latex_impls.rs
+use crate::backbone::ToLatex;
 
 use super::terms::Term;
 use super::types::Type;
@@ -4315,15 +4315,15 @@ impl ToLatex for Term {
 
 O pacote =Language= da família: =Family<V>= é uma linguagem por variante. A sintaxe mostrada pelo REPL e pela página web depende da variante (sem tipos, tipada ou estendida), e o =parse= escolhe o lexer da linguagem.
 
-#+begin_src rust :tangle ../src/arith/natural/language.rs
+#+begin_src rust :tangle ../src/languages/arith/natural/language.rs
 //! A família `typed-arith` como instâncias de [`Language`]: uma por [`Variant`].
 
 use std::marker::PhantomData;
 
-use crate::common::frontend::{parse_source, FrontendError};
-use crate::common::language::{Example, Language, Syntax};
-use crate::common::semantics::substitution::NoDefinitions;
-use crate::common::semantics::Typing;
+use crate::backbone::syntax::frontend::{parse_source, FrontendError};
+use crate::backbone::runtime::language::{Example, Language, Syntax};
+use crate::backbone::semantics::substitution::NoDefinitions;
+use crate::backbone::semantics::Typing;
 
 use super::big_step::TypedArithBigStep;
 use super::compile::TypedArithCompiler;
@@ -4404,18 +4404,18 @@ const EXTENDED_SYNTAX: &[Syntax] = &[
 ];
 
 impl<V: Variant> Language for Family<V> {
-    fn spans(source: &str) -> Option<crate::common::outline::SpanTree> {
+    fn spans(source: &str) -> Option<crate::backbone::render::outline::SpanTree> {
         super::spans::spans(source, V::EXTENDED)
     }
 
-    fn outline(term: &Self::Term) -> Option<crate::common::outline::Outline> {
+    fn outline(term: &Self::Term) -> Option<crate::backbone::render::outline::Outline> {
         Some(term.outline())
     }
 
     const NAME: &'static str = V::NAME;
     const FAMILY: &'static str = "arith";
     const FAMILY_TITLE: &'static str = "Arithmetic and Booleans";
-    const AXES: &'static [crate::common::language::AxisValue] = V::AXES;
+    const AXES: &'static [crate::backbone::runtime::language::AxisValue] = V::AXES;
     const DESCRIPTION: &'static str = V::DESCRIPTION;
 
     type Term = Term;

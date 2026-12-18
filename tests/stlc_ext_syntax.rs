@@ -1,6 +1,6 @@
-use simple_languages::stlc::ext_bridge::check_and_eval_ext;
-use simple_languages::stlc::ext_syntax::parse_ext_source;
-use simple_languages::stlc::extensions::{ExtEvalResult, ExtStore, ExtTerm, ExtType, EXT_EXAMPLES};
+use simple_languages::languages::lambda::stlc_ext::ext_bridge::check_and_eval_ext;
+use simple_languages::languages::lambda::stlc_ext::ext_syntax::parse_ext_source;
+use simple_languages::languages::lambda::stlc_ext::extensions::{ExtEvalResult, ExtStore, ExtTerm, ExtType, EXT_EXAMPLES};
 
 #[test]
 fn parses_and_evaluates_concrete_extensions_syntax() {

@@ -1,8 +1,8 @@
-use simple_languages::common::machine::{Compile, Vm};
-use simple_languages::common::machine::Machine;
-use simple_languages::common::semantics::{run, BigStep, LeftToRight};
-use simple_languages::common::{Lexer, Parser, Scanner};
-use simple_languages::lambda::{
+use simple_languages::backbone::machine::{Compile, Vm};
+use simple_languages::backbone::machine::Machine;
+use simple_languages::backbone::semantics::{run, BigStep, LeftToRight};
+use simple_languages::backbone::{Lexer, Parser, Scanner};
+use simple_languages::languages::lambda::untyped::{
     CallByName, CallByValue, LambdaBigStep, LambdaCompiler, LambdaLexer, LambdaParser,
     LambdaScanner, NormalOrder,
 };

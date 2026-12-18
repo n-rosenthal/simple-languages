@@ -1,30 +1,30 @@
 //! As linguagens disponíveis para o CLI, o REPL e a página web, organizadas
 //! por família e eixos de variação.
 
-use crate::common::driver::Runner;
-use crate::common::interpreter::Interpreter;
-use crate::common::language::AxisValue;
+use crate::backbone::runtime::driver::Runner;
+use crate::backbone::runtime::interpreter::Interpreter;
+use crate::backbone::runtime::language::AxisValue;
 
-use crate::arith::{
+use crate::languages::arith::{
     Arith, ArithExtensions, ArithExtensionsMixed, ArithExtensionsRtl, TypedArith, UntypedArith,
 };
-use crate::lambda::{
+use crate::languages::lambda::untyped::{
     LambdaName as LambdaCallByName, LambdaNormal as LambdaNormalOrder,
     LambdaRtl as LambdaCallByValueRtl, LambdaValue as LambdaCallByValue,
 };
-use crate::nameless_terms::{NamelessTermsName, NamelessTermsNormal, NamelessTermsValue};
-use crate::stlc::ext_language::{StlcExtRunner, StlcExtSession};
-use crate::stlc::{Stlc, StlcRtl};
+use crate::languages::lambda::nameless::{NamelessTermsName, NamelessTermsNormal, NamelessTermsValue};
+use crate::languages::lambda::stlc_ext::ext_language::{StlcExtRunner, StlcExtSession};
+use crate::languages::lambda::stlc::{Stlc, StlcRtl};
 
 type MakeRunner = fn() -> Box<dyn Runner>;
 type MakeSession = fn() -> Box<dyn Interpreter>;
 
-fn runner<L: crate::common::language::Language + 'static>() -> Box<dyn Runner> {
-    Box::new(crate::common::driver::Dispatch::<L>::new())
+fn runner<L: crate::backbone::runtime::language::Language + 'static>() -> Box<dyn Runner> {
+    Box::new(crate::backbone::runtime::driver::Dispatch::<L>::new())
 }
 
-fn session_of<L: crate::common::language::Language + 'static>() -> Box<dyn Interpreter> {
-    Box::new(crate::common::interpreter::Session::<L>::new())
+fn session_of<L: crate::backbone::runtime::language::Language + 'static>() -> Box<dyn Interpreter> {
+    Box::new(crate::backbone::runtime::interpreter::Session::<L>::new())
 }
 
 pub struct LanguageEntry {
@@ -44,7 +44,7 @@ pub struct FamilyGroup {
     pub variants: Vec<&'static str>,
 }
 
-const fn entry<L: crate::common::language::Language + 'static>() -> LanguageEntry {
+const fn entry<L: crate::backbone::runtime::language::Language + 'static>() -> LanguageEntry {
     LanguageEntry {
         name: L::NAME,
         family: L::FAMILY,
@@ -85,7 +85,7 @@ const ENTRIES: &[LanguageEntry] = &[
         family: "stlc",
         family_title: "Simply Typed Lambda Calculus",
         description: "simply typed lambda calculus with unit, let, pairs, records, variants, refs, exceptions and subtyping",
-        axes: crate::stlc::ext_language::StlcExt::axes(),
+        axes: crate::languages::lambda::stlc_ext::ext_language::StlcExt::axes(),
         make_runner: stlc_ext_runner,
         make_session: stlc_ext_session,
     },

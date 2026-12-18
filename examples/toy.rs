@@ -5,13 +5,13 @@
 
 use std::fmt;
 
-use simple_languages::common::ToLatex;
+use simple_languages::backbone::ToLatex;
 
-use simple_languages::common::semantics::big_step::{BigStep, EvalDerivation};
-use simple_languages::common::semantics::derivation::{Derivation, Eval, Typed};
-use simple_languages::common::machine::machine::Machine;
-use simple_languages::common::semantics::step::{Step, Transition};
-use simple_languages::common::semantics::typing::{Typing, TypingDerivation};
+use simple_languages::backbone::semantics::big_step::{BigStep, EvalDerivation};
+use simple_languages::backbone::semantics::derivation::{Derivation, Eval, Typed};
+use simple_languages::backbone::machine::machine::Machine;
+use simple_languages::backbone::semantics::step::{Step, Transition};
+use simple_languages::backbone::semantics::typing::{Typing, TypingDerivation};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {

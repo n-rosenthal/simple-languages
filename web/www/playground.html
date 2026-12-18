@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simple Languages — Playground</title>
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./style-report.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <button id="menu-toggle" type="button" class="icon-btn" aria-label="Alternar menu lateral">☰</button>
+      <strong>Simple Languages</strong>
+    </div>
+    <div class="controls">
+      <label>Linguagem <select id="language"></select></label>
+      <label>Modo <select id="mode"></select></label>
+      <label>Fuel <input id="fuel" type="number" min="1" max="100000" step="100" value="10000" /></label>
+      <button id="theme-toggle" type="button">Tema: auto</button>
+      <button id="share" type="button">Compartilhar</button>
+      <button id="clear" type="button">Limpar</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="pane pane-console" aria-label="Console e entrada">
+      <p id="description" class="muted"></p>
+      <div id="log" class="log" aria-live="polite"></div>
+      <div class="composer-modes" role="tablist">
+        <button id="tab-repl" type="button" role="tab" aria-selected="true">Linha Rápida</button>
+        <button id="tab-buffer" type="button" role="tab" aria-selected="false">Buffer</button>
+        <button id="insert-lambda" type="button" title="Inserir λ">λ</button>
+      </div>
+      <form id="form" class="composer">
+        <span id="prompt" class="prompt">&gt;</span>
+        <textarea id="line" rows="3" placeholder="Digite um termo ou comando (ex.: :help)"></textarea>
+        <button id="submit-btn" type="submit">Executar</button>
+      </form>
+      <div id="input-hint" class="muted small"></div>
+    </section>
+
+    <section class="pane pane-inspector" aria-label="Inspetor de execução">
+      <div id="inspector-term" class="inspector-term"></div>
+      <div id="inspector-body" class="inspector-body"></div>
+    </section>
+
+    <aside id="sidebar" class="pane pane-sidebar" aria-label="Contexto e referência">
+      <div class="side-tabs" role="tablist">
+        <button type="button" data-tab="context" aria-selected="true">Contexto</button>
+        <button type="button" data-tab="reference" aria-selected="false">Referência</button>
+      </div>
+      <div id="side-context" class="side-panel">
+        <h3>Exemplos</h3>
+        <div id="examples" class="examples"></div>
+        <div id="definitions-panel" class="definitions-panel" hidden>
+          <h3>Definições</h3>
+          <div id="definitions" class="definitions"></div>
+        </div>
+        <div id="challenges-panel" class="challenges-panel"></div>
+      </div>
+      <div id="side-reference" class="side-panel" hidden>
+        <div id="reference" class="reference"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

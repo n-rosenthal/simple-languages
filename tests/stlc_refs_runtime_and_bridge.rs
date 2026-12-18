@@ -1,5 +1,5 @@
-use simple_languages::stlc::ext_bridge::eval_ref_roundtrip;
-use simple_languages::stlc::extensions::{ExtEvalResult, ExtTerm};
+use simple_languages::languages::lambda::stlc_ext::ext_bridge::eval_ref_roundtrip;
+use simple_languages::languages::lambda::stlc_ext::extensions::{ExtEvalResult, ExtTerm};
 
 #[test]
 fn ref_alloc_assign_and_deref_roundtrip_updates_store_and_returns_new_value() {

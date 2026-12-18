@@ -1,6 +1,6 @@
-use simple_languages::stlc::ext_bridge::{check_and_eval_ext, ext_type_from_core};
-use simple_languages::stlc::extensions::{ExtEvalResult, ExtStore, ExtTerm, ExtType};
-use simple_languages::stlc::types::Type as CoreType;
+use simple_languages::languages::lambda::stlc_ext::ext_bridge::{check_and_eval_ext, ext_type_from_core};
+use simple_languages::languages::lambda::stlc_ext::extensions::{ExtEvalResult, ExtStore, ExtTerm, ExtType};
+use simple_languages::languages::lambda::stlc::types::Type as CoreType;
 
 #[test]
 fn converts_core_stlc_types_and_evaluates_extended_terms() {
