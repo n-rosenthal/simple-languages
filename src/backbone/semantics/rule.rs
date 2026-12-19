@@ -144,6 +144,100 @@ macro_rules! rules {
     };
 }
 
+/// Compõe várias enums de regras (cada uma feita por [`rules!`]) numa só, uma
+/// variante por parte. É como uma linguagem herda as regras dos fragmentos:
+///
+/// ```ignore
+/// compose_rules! {
+///     pub enum StepRule { Bool(BoolStepRule), Nat(NatStepRule) }
+/// }
+/// ```
+///
+/// Gera `Rule`, `Display`, `ToLatex`, `From<parte>` para cada parte e `ALL`,
+/// as regras de cada parte concatenadas na ordem em que as partes aparecem.
+#[macro_export]
+macro_rules! compose_rules {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $first:ident($first_ty:ty) $(, $variant:ident($ty:ty))* $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        $vis enum $name {
+            $first($first_ty),
+            $( $variant($ty), )*
+        }
+
+        impl $name {
+            const TABLE: [$name; <$first_ty>::ALL.len() $(+ <$ty>::ALL.len())*] = {
+                let mut out = [$name::$first(<$first_ty>::ALL[0]); <$first_ty>::ALL.len() $(+ <$ty>::ALL.len())*];
+                let mut i = 0;
+                let mut j = 0;
+                while j < <$first_ty>::ALL.len() {
+                    out[i] = $name::$first(<$first_ty>::ALL[j]);
+                    i += 1;
+                    j += 1;
+                }
+                $(
+                    let mut j = 0;
+                    while j < <$ty>::ALL.len() {
+                        out[i] = $name::$variant(<$ty>::ALL[j]);
+                        i += 1;
+                        j += 1;
+                    }
+                )*
+                out
+            };
+
+            /// Todas as regras, na ordem das partes.
+            pub const ALL: &'static [$name] = &Self::TABLE;
+        }
+
+        impl $crate::backbone::semantics::Rule for $name {
+            fn name(&self) -> &'static str {
+                match self {
+                    Self::$first(r) => $crate::backbone::semantics::Rule::name(r),
+                    $( Self::$variant(r) => $crate::backbone::semantics::Rule::name(r), )*
+                }
+            }
+
+            fn schema(&self) -> Option<$crate::backbone::semantics::Schema> {
+                match self {
+                    Self::$first(r) => $crate::backbone::semantics::Rule::schema(r),
+                    $( Self::$variant(r) => $crate::backbone::semantics::Rule::schema(r), )*
+                }
+            }
+
+            fn all() -> &'static [Self] {
+                Self::ALL
+            }
+        }
+
+        impl ::std::fmt::Display for $name {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                f.write_str($crate::backbone::semantics::Rule::name(self))
+            }
+        }
+
+        impl $crate::backbone::ToLatex for $name {
+            fn to_latex(&self) -> ::std::string::String {
+                format!(r"\textsc{{{}}}", $crate::backbone::semantics::Rule::name(self))
+            }
+        }
+
+        impl ::std::convert::From<$first_ty> for $name {
+            fn from(rule: $first_ty) -> Self { Self::$first(rule) }
+        }
+        $(
+            impl ::std::convert::From<$ty> for $name {
+                fn from(rule: $ty) -> Self { Self::$variant(rule) }
+            }
+        )*
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,5 +281,18 @@ mod tests {
             format!("[{}]", r)
         }
         assert_eq!(label(DemoRule::Abs), "[T-Abs]");
+    }
+
+    crate::rules! { enum PartA { A1 => "A1", A2 => "A2" } }
+    crate::rules! { enum PartB { B1 => "B1", B2 => "B2" } }
+    crate::compose_rules! { enum Both { A(PartA), B(PartB) } }
+
+    #[test]
+    fn composed_rules_concatenate_in_part_order() {
+        let names: Vec<_> = Both::ALL.iter().map(|r| r.name()).collect();
+        assert_eq!(names, ["A1", "A2", "B1", "B2"]);
+        assert_eq!(Both::from(PartB::B1).name(), "B1");
+        assert_eq!(Both::from(PartA::A2).to_string(), "A2");
+        assert_eq!(Both::from(PartA::A1).to_latex(), r"\textsc{A1}");
     }
 }

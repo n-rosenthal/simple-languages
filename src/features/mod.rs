@@ -1,0 +1,10 @@
+//! Fragmentos: cada construção de uma linguagem (booleanos, naturais,
+//! operadores...) com a sua sintaxe e as suas regras, escritas uma só vez e
+//! genéricas sobre o termo final. Uma linguagem *herda* um fragmento
+//! compondo-o no seu termo; ver `docs/superpowers/specs`.
+
+pub mod core;
+pub mod term;
+pub mod types;
+pub mod bools;
+pub mod nats;
