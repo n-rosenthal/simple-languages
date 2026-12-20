@@ -1,0 +1,3 @@
+[workspace]
+members = ["specgen", "harness"]
+resolver = "2"
