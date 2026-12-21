@@ -1,16 +1,22 @@
 use crate::ast::*;
 use crate::lexer::{lex, Tok, Token};
 
-struct P {
+struct P<'a> {
     toks: Vec<Token>,
     i: usize,
+    loader: &'a dyn Fn(&str) -> Option<String>,
 }
 
 type R<T> = Result<T, String>;
 
 pub fn parse_fragment(src: &str) -> R<Fragment> {
+    parse_fragment_with(src, &|_| None)
+}
+
+/// `loader` resolves `requires Name;` to the source of `Name.spec`.
+pub fn parse_fragment_with(src: &str, loader: &dyn Fn(&str) -> Option<String>) -> R<Fragment> {
     let toks = lex(src)?;
-    let mut p = P { toks, i: 0 };
+    let mut p = P { toks, i: 0, loader };
     p.fragment()
 }
 
@@ -49,7 +55,7 @@ fn split_top(toks: &[Token], sep: &str) -> Vec<Vec<Token>> {
     out
 }
 
-impl P {
+impl<'a> P<'a> {
     fn line(&self) -> usize {
         self.toks.get(self.i).or(self.toks.last()).map(|t| t.line).unwrap_or(0)
     }
@@ -160,6 +166,14 @@ impl P {
             let head = self.ident()?;
             match head.as_str() {
                 "end" => break,
+                "requires" => {
+                    let name = self.ident()?;
+                    self.sym(";")?;
+                    let src = (self.loader)(&name).ok_or(format!("line {}: cannot find fragment `{name}`", self.line()))?;
+                    let imported = parse_fragment_with(&src, self.loader)?;
+                    f.imports.push(imported);
+                }
+                "class" => self.class_decl(&mut f)?,
                 "extends" => {
                     for t in self.until_semi()? {
                         f.extends.push(t.tok.text().to_string());
@@ -194,6 +208,36 @@ impl P {
         self.sym(":")?;
         let s = self.ident()?;
         let sort = self.sort(&s)?;
+        let (mut value, mut class) = (false, None);
+        if self.eat_sym("[") {
+            match self.ident()?.as_str() {
+                "value" => value = true,
+                "class" => class = Some(self.ident()?),
+                other => return self.err(format!("unknown variable attribute `{other}`")),
+            }
+            self.sym("]")?;
+        }
+        self.sym(";")?;
+        f.vars.push(VarDecl { names, sort, value, class });
+        Ok(())
+    }
+
+    fn class_decl(&mut self, f: &mut Fragment) -> R<()> {
+        let name = self.ident()?;
+        self.sym("::=")?;
+        let mut members = Vec::new();
+        loop {
+            let ctor = self.ident()?;
+            let mut arg = None;
+            if self.eat_sym("(") {
+                arg = Some(self.ident()?);
+                self.sym(")")?;
+            }
+            members.push((ctor, arg));
+            if !self.eat_sym("|") {
+                break;
+            }
+        }
         let mut value = false;
         if self.eat_sym("[") {
             self.kw("value")?;
@@ -201,7 +245,7 @@ impl P {
             value = true;
         }
         self.sym(";")?;
-        f.vars.push(VarDecl { names, sort, value });
+        f.classes.push(Class { name, members, value });
         Ok(())
     }
 
@@ -389,13 +433,24 @@ impl P {
                 (ExKind::Step, self.string()?)
             }
             "eval" => {
-                self.sym("=>")?;
-                (ExKind::Eval, self.string()?)
+                if self.eat_sym("-") {
+                    self.kw("error")?;
+                    (ExKind::EvalError, String::new())
+                } else {
+                    self.sym("=>")?;
+                    (ExKind::Eval, self.string()?)
+                }
             }
             "typing" => {
-                self.sym(":")?;
-                (ExKind::Typing, self.string()?)
+                if self.eat_sym("-") {
+                    self.kw("error")?;
+                    (ExKind::TypingError, String::new())
+                } else {
+                    self.sym(":")?;
+                    (ExKind::Typing, self.string()?)
+                }
             }
+            "stuck" => (ExKind::Stuck, String::new()),
             "parse" => {
                 self.sym("-")?;
                 self.kw("error")?;
@@ -432,7 +487,8 @@ fn parse_pat(f: &Fragment, sort: Sort, toks: &[Token], i: &mut usize, line: usiz
         return Ok(Pat::Var(name));
     }
     let prod = f
-        .prods_of(sort)
+        .scope_prods(sort)
+        .into_iter()
         .find(|p| matches!(p.items.first(), Some(Item::Tok(s)) if *s == name))
         .ok_or(format!("line {line}: unknown construct or undeclared variable `{name}`"))?;
     let mut args = Vec::new();

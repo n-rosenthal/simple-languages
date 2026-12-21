@@ -14,7 +14,9 @@ fn main() {
         eprintln!("cannot read {spec}: {e}");
         exit(2)
     });
-    match specgen::generate(&src) {
+    let dir = std::path::Path::new(&spec).parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+    let resolve = move |name: &str| std::fs::read_to_string(dir.join(format!("{name}.spec"))).ok();
+    match specgen::generate(&src, &resolve) {
         Ok(code) => match out {
             Some(o) => std::fs::write(&o, code).expect("write output"),
             None => print!("{code}"),

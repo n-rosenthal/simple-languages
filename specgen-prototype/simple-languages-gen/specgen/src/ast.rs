@@ -104,6 +104,9 @@ pub enum ExKind {
     Eval,
     Typing,
     ParseError,
+    Stuck,
+    EvalError,
+    TypingError,
 }
 
 #[derive(Debug, Clone)]
@@ -118,6 +121,16 @@ pub struct VarDecl {
     pub names: Vec<String>,
     pub sort: Sort,
     pub value: bool,
+    pub class: Option<String>,
+}
+
+/// `class NV ::= Zero | Succ(NV)`: a recursively defined set of terms (e.g. numeric values).
+#[derive(Debug, Clone)]
+pub struct Class {
+    pub name: String,
+    /// (constructor, class of its single argument if any)
+    pub members: Vec<(String, Option<String>)>,
+    pub value: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -126,6 +139,8 @@ pub struct Fragment {
     pub over: String,
     pub attrs: Vec<(String, String)>,
     pub extends: Vec<String>,
+    pub imports: Vec<Fragment>,
+    pub classes: Vec<Class>,
     pub keywords: Vec<String>,
     pub vars: Vec<VarDecl>,
     pub prods: Vec<Production>,
@@ -148,10 +163,40 @@ impl Fragment {
     pub fn prods_of(&self, sort: Sort) -> impl Iterator<Item = &Production> {
         self.prods.iter().filter(move |p| p.sort == sort)
     }
+    /// Own constructor only.
     pub fn prod(&self, ctor: &str) -> Option<&Production> {
         self.prods.iter().find(|p| p.ctor == ctor)
     }
+    /// This fragment followed by everything it requires (transitively, deduplicated).
+    pub fn scope(&self) -> Vec<&Fragment> {
+        let mut out: Vec<&Fragment> = vec![self];
+        let mut i = 0;
+        while i < out.len() {
+            let cur = out[i];
+            for im in &cur.imports {
+                if !out.iter().any(|f| f.name == im.name) {
+                    out.push(im);
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+    /// Constructor lookup across the scope; also returns the fragment that owns it.
+    pub fn find_prod(&self, ctor: &str) -> Option<(&Production, &Fragment)> {
+        self.scope().into_iter().find_map(|f| f.prod(ctor).map(|p| (p, f)))
+    }
+    pub fn scope_prods(&self, sort: Sort) -> Vec<&Production> {
+        self.scope().into_iter().flat_map(|f| f.prods_of(sort)).collect()
+    }
     pub fn judgment(&self, kind: JKind) -> Option<&Judgment> {
-        self.judgments.iter().find(|j| j.kind == kind)
+        self.scope().into_iter().find_map(|f| f.judgments.iter().find(|j| j.kind == kind))
+    }
+    pub fn class(&self, name: &str) -> Option<&Class> {
+        self.classes.iter().find(|c| c.name == name)
+    }
+    /// Rust enum name of the fragment, e.g. `Bools`.
+    pub fn enum_name(&self) -> String {
+        self.attr("enum").unwrap_or(&self.name).to_string()
     }
 }

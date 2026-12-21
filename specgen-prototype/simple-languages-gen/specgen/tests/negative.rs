@@ -3,12 +3,12 @@ use specgen::generate;
 const OK: &str = include_str!("../../specs/Booleans.spec");
 
 fn errs(src: &str) -> String {
-    generate(src).expect_err("should be rejected").join("\n")
+    generate(src, &|_| None).expect_err("should be rejected").join("\n")
 }
 
 #[test]
 fn booleans_spec_generates() {
-    assert!(generate(OK).is_ok());
+    assert!(generate(OK, &|_| None).is_ok());
 }
 
 #[test]

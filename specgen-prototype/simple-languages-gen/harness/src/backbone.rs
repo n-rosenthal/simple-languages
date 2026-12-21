@@ -85,6 +85,9 @@ pub enum ExampleKind {
     Eval,
     Typing,
     ParseError,
+    Stuck,
+    EvalError,
+    TypingError,
 }
 pub struct Example {
     pub src: &'static str,

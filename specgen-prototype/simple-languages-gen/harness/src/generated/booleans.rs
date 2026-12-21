@@ -62,7 +62,7 @@ crate::rules! {
             [] => r"\Gamma \vdash \mathsf{false} : \mathsf{Bool}"
         },
         If => "T-If" {
-            [r"\Gamma \vdash t_1 : \mathsf{Bool}", r"\Gamma \vdash t_2 : T_2", r"\Gamma \vdash t_3 : T_3"] => r"\Gamma \vdash \mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 : T"
+            [r"\Gamma \vdash t_1 : \mathsf{Bool}", r"\Gamma \vdash t_2 : T_2", r"\Gamma \vdash t_3 : T_3", r"T = \mathsf{join}(T_2, T_3)"] => r"\Gamma \vdash \mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 : T"
         },
     }
 }
@@ -116,6 +116,15 @@ pub fn print_bools_type<Ty: HasBoolsTypes>(ty: &Ty) -> Option<&'static str> {
     None
 }
 
+/// Is this node a value of the fragment? The final language combines these.
+pub fn is_value_bools<T: HasBools>(node: &Bools<T>) -> bool {
+    match node {
+        Bools::True => true,
+        Bools::False => true,
+        _ => false,
+    }
+}
+
 /// One small-step reduction of `node`: the rule, the next term and the redex path.
 pub fn step_bools<T: HasBools>(
     node: &Bools<T>,
@@ -126,10 +135,14 @@ pub fn step_bools<T: HasBools>(
         Bools::False => None,
         Bools::If(t1, t2, t3) => {
             if matches!(t1.as_bools(), Some(Bools::True)) {
+            {
             return Some((BoolStepRule::IfTrue, (**t2).clone(), vec![]));
             }
+            }
             if matches!(t1.as_bools(), Some(Bools::False)) {
+            {
             return Some((BoolStepRule::IfFalse, (**t3).clone(), vec![]));
+            }
             }
             {
             let (t1p, mut path) = sub(t1)?;
@@ -158,30 +171,26 @@ where
         )),
         Bools::If(t1, t2, t3) => {
             let d_t1 = sub(t1)?;
-            match d_t1.conclusion.value.as_bools() {
-                Some(Bools::True) => {
-                    let d_t2 = sub(t2)?;
-                    let value = d_t2.conclusion.value.clone();
-                    Ok(Derivation::node(
-                        Eval { term: term.clone(), value },
-                        BoolEvalRule::IfTrue.into(),
-                        vec![d_t1, d_t2],
-                    ))
-                }
-                Some(Bools::False) => {
-                    let d_t3 = sub(t3)?;
-                    let value = d_t3.conclusion.value.clone();
-                    Ok(Derivation::node(
-                        Eval { term: term.clone(), value },
-                        BoolEvalRule::IfFalse.into(),
-                        vec![d_t1, d_t3],
-                    ))
-                }
-                _ => {
-                    let found = d_t1.conclusion.value.clone();
-                    Err(EvalError::InvalidCondition { found }.into())
-                }
+            if matches!(d_t1.conclusion.value.as_bools(), Some(Bools::True)) {
+        let d_t2 = sub(t2)?;
+        let value = d_t2.conclusion.value.clone();
+        return Ok(Derivation::node(
+            Eval { term: term.clone(), value },
+            BoolEvalRule::IfTrue.into(),
+            vec![d_t1, d_t2],
+        ));
             }
+            if matches!(d_t1.conclusion.value.as_bools(), Some(Bools::False)) {
+        let d_t3 = sub(t3)?;
+        let value = d_t3.conclusion.value.clone();
+        return Ok(Derivation::node(
+            Eval { term: term.clone(), value },
+            BoolEvalRule::IfFalse.into(),
+            vec![d_t1, d_t3],
+        ));
+            }
+            let found = d_t1.conclusion.value.clone();
+            Err(EvalError::InvalidCondition { found }.into())
         }
     }
 }

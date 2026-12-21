@@ -142,7 +142,7 @@ fn examples_from_spec() {
                 let d = typeof_(&t).expect("types");
                 assert_eq!(print_bools_type(&d.conclusion.ty), Some(ex.expect));
             }
-            ExampleKind::ParseError => unreachable!(),
+            _ => unreachable!(),
         }
     }
 }
@@ -194,7 +194,12 @@ fn derived_latex_matches_the_hand_written_tables() {
     );
     assert_eq!(
         BoolTypingRule::If.premises(),
-        &[r"\Gamma \vdash t_1 : \mathsf{Bool}", r"\Gamma \vdash t_2 : T_2", r"\Gamma \vdash t_3 : T_3"][..]
+        &[
+            r"\Gamma \vdash t_1 : \mathsf{Bool}",
+            r"\Gamma \vdash t_2 : T_2",
+            r"\Gamma \vdash t_3 : T_3",
+            r"T = \mathsf{join}(T_2, T_3)"
+        ][..]
     );
     assert_eq!(BoolTypingRule::True.conclusion(), r"\Gamma \vdash \mathsf{true} : \mathsf{Bool}");
 }

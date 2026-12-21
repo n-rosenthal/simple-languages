@@ -1,6 +1,12 @@
 use crate::ast::*;
 use std::collections::HashSet;
 
+/// A nullary constructor that is a value, directly or through a value class (e.g. `0` in `NV`).
+pub fn nullary_value(f: &Fragment, p: &Production) -> bool {
+    p.params.is_empty()
+        && (p.is_value() || f.classes.iter().any(|c| c.value && c.members.iter().any(|(m, a)| *m == p.ctor && a.is_none())))
+}
+
 pub fn head(p: &Pat) -> Option<&str> {
     match p {
         Pat::Con(c, _) => Some(c),
@@ -71,19 +77,55 @@ pub fn check(f: &Fragment) -> Vec<String> {
         }
     }
 
+    // classes refer to own constructors and classes; class variables name a class
+    for c in &f.classes {
+        for (m, arg) in &c.members {
+            match f.prod(m) {
+                None => errs.push(format!("class `{}`: unknown constructor `{m}`", c.name)),
+                Some(p) if p.params.len() != arg.iter().count() => {
+                    errs.push(format!("class `{}`: `{m}` has {} parameters, the class gives {}", c.name, p.params.len(), arg.iter().count()))
+                }
+                _ => {}
+            }
+            if let Some(a) = arg {
+                if f.class(a).is_none() {
+                    errs.push(format!("class `{}`: unknown class `{a}`", c.name));
+                }
+            }
+        }
+    }
+    for v in &f.vars {
+        if let Some(c) = &v.class {
+            if f.class(c).is_none() {
+                errs.push(format!("variable class `{c}` is not declared"));
+            }
+        }
+    }
+
+    // rules define only the fragment's own constructors
+    for r in &f.rules {
+        match head(&r.conclusion.lhs) {
+            Some(c) if f.prod(c).is_none() => {
+                errs.push(format!("line {}: rule `{}` defines behaviour of imported constructor `{c}`", r.line, r.name))
+            }
+            None => errs.push(format!("line {}: rule `{}` has a variable as its left-hand side", r.line, r.name)),
+            _ => {}
+        }
+    }
+
     // values have no step rule; every Term constructor has the rules it needs
     let by = |k: JKind, c: &str| -> Vec<&Rule> {
         f.rules.iter().filter(|r| r.conclusion.kind == k && head(&r.conclusion.lhs) == Some(c)).collect()
     };
     for p in f.prods_of(Sort::Term) {
-        if p.is_value() {
+        if p.is_value() || nullary_value(f, p) {
             for r in by(JKind::Step, &p.ctor) {
                 errs.push(format!("line {}: `{}` is a value but rule `{}` reduces it", r.line, p.ctor, r.name));
             }
             if !by(JKind::Eval, &p.ctor).is_empty() {
                 errs.push(format!("`{}` is a value: its big-step case is the backbone's B-Value, not a local rule", p.ctor));
             }
-        } else if by(JKind::Eval, &p.ctor).is_empty() {
+        } else if !nullary_value(f, p) && by(JKind::Eval, &p.ctor).is_empty() {
             errs.push(format!("line {}: non-value `{}` has no big-step (=>) rule", p.line, p.ctor));
         }
         if by(JKind::Typing, &p.ctor).len() != 1 {
