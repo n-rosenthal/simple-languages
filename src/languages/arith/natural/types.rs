@@ -16,3 +16,15 @@ impl fmt::Display for Type {
         }
     }
 }
+
+impl crate::features::types::BoolType for Type {
+    fn bool() -> Self {
+        Type::Bool
+    }
+}
+
+impl crate::features::types::NatType for Type {
+    fn nat() -> Self {
+        Type::Nat
+    }
+}

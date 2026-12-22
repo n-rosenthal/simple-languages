@@ -11,3 +11,9 @@ pub trait FamilyTerm: Clone + PartialEq + Display + ToLatex {
     /// Cabe como operando de um operador prefixo sem parênteses?
     fn is_atom(&self) -> bool;
 }
+
+/// O que o parser faz com `( ... )`: um termo não guarda os parênteses; uma
+/// árvore de spans amplia o span do grupo até eles.
+pub trait Grouped: Sized {
+    fn grouped(self, open: usize, close: usize) -> Self;
+}

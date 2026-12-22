@@ -15,7 +15,6 @@ pub mod lexer;
 pub mod terms;
 pub mod types;
 pub mod parser;
-pub mod spans;
 pub mod variant;
 pub mod typing;
 pub mod small_step;

@@ -8,3 +8,5 @@ pub mod term;
 pub mod types;
 pub mod bools;
 pub mod nats;
+pub mod operators;
+pub mod spans;

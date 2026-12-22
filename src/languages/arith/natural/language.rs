@@ -87,7 +87,7 @@ const EXTENDED_SYNTAX: &[Syntax] = &[
 
 impl<V: Variant> Language for Family<V> {
     fn spans(source: &str) -> Option<crate::backbone::render::outline::SpanTree> {
-        super::spans::spans(source, V::EXTENDED)
+        super::parser::spans(source, V::EXTENDED)
     }
 
     fn outline(term: &Self::Term) -> Option<crate::backbone::render::outline::Outline> {
