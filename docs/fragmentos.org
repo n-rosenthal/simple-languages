@@ -1,0 +1,168 @@
+#+title: Fragmentos de linguagem
+#+subtitle: Como as famílias de linguagens de simple-languages são compostas
+#+date: [2026-12-23 Wed]
+#+filetags: :tapl:rust:semantica-formal:fragmentos:
+
+* Ideia
+:PROPERTIES:
+:CUSTOM_ID: ideia
+:END:
+
+Uma linguagem de TAPL é um núcleo mais extensões (booleanos, naturais,
+operadores, λ, ...). Em vez de copiar o código do núcleo em cada linguagem, cada
+construção é um *fragmento*, escrito uma vez em =src/features/=; uma linguagem
+é a composição de alguns fragmentos.
+
+A variação entre linguagens tem dois tipos, e cada um tem o seu mecanismo:
+
+| Variação  | Exemplo                                  | Mecanismo                         |
+|-----------+------------------------------------------+-----------------------------------|
+| Extensão  | juntar =Operators= a =Bools= e =Nats=    | a linguagem contém mais fragmentos |
+| Política  | ordem de avaliação; call-by-value/name   | parâmetro de tipo ou argumento     |
+
+Exemplos de política: =OrderPolicy<Construct>= (esquerda→direita, direita→esquerda,
+mista) e =Strategy= (valor, nome, ordem normal) do fragmento =Lambda=.
+
+* Anatomia de um fragmento
+:PROPERTIES:
+:CUSTOM_ID: anatomia
+:END:
+
+Um fragmento é um *enum de nós genérico no termo final* mais funções livres.
+=Bools<T>= não sabe qual é o termo da linguagem; só sabe que os filhos são
+=T=:
+
+#+begin_src rust
+pub enum Bools<T> { True, False, If(Box<T>, Box<T>, Box<T>) }
+
+pub trait HasBools: FamilyTerm {
+    fn from_bools(node: Bools<Self>) -> Self;       // embrulha
+    fn as_bools(&self) -> Option<&Bools<Self>>;     // olha dentro
+}
+#+end_src
+
+Cada semântica é uma função livre que recebe *a recursão como closure* (=sub=);
+assim o mesmo código serve a qualquer linguagem que contenha o fragmento:
+
+| Semântica       | Função                                            | O que a linguagem passa      |
+|-----------------+---------------------------------------------------+------------------------------|
+| small-step      | =step_bools(node, sub)= → =(regra, termo, caminho)= | =sub=: reduz um subtermo     |
+| big-step        | =eval_bools(term, node, sub)= → derivação         | =sub=: avalia um subtermo    |
+| tipagem         | =type_bools(term, node, order, sub)=              | =sub=: tipa um subtermo      |
+| compilação      | =compile_bools(node, sub, out)=                   | =sub=: compila um subtermo   |
+| impressão       | =fmt_bools=, =latex_bools=, =outline_bools=       | —                            |
+| parser          | =parse_bool_atom(stream, term)= → =Option<_>=     | a gramática do termo todo    |
+
+Regras de inferência: cada fragmento declara as suas com =rules!=
+(=BoolStepRule=, =BoolEvalRule=, =BoolTypingRule=); a linguagem as junta com
+=compose_rules!= e ganha =Rule=, =Display=, =ToLatex=, =From<parte>= e =ALL=.
+
+Erros genéricos no termo/tipo: =EvalError<T>= e =TypeError<Ty>= (=features/core.rs=).
+
+* Compondo uma linguagem
+:PROPERTIES:
+:CUSTOM_ID: compondo
+:END:
+
+O exemplo é =arith/natural= (=src/languages/arith/natural/=).
+
+1. *O termo* é um enum com um nó por fragmento, mais as instâncias das traits
+   =HasX=, =FamilyTerm= (=is_value=, =is_atom=), =Display= e =ToLatex=:
+   #+begin_src rust
+   pub enum Term { Bool(Bools<Term>), Nat(Nats<Term>), Op(Operators<Term>) }
+   #+end_src
+2. *As regras* vêm de =compose_rules!=; a ordem das partes é a ordem de =ALL=,
+   e o núcleo sem extensões é um prefixo (=ALL.split_at(n).0=).
+3. *Cada semântica* é um =match= que despacha ao fragmento (cerca de 15 linhas):
+   #+begin_src rust
+   match term {
+       Term::Bool(n) => step_bools(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+       Term::Nat(n)  => step_nats(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+       Term::Op(n)   => step_ops(n, order, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+   }
+   #+end_src
+4. *O parser* é uma função genérica no nó (=Term= ou =SpanTree=): as traits
+   =BoolNode=, =NatNode=, =OpNode=, =Grouped= dizem como construir cada um, e
+   as posições dos subtermos (=features/spans.rs=) saem do mesmo parser.
+5. *Os tokens* da linguagem implementam =BoolTokens=, =NatTokens=, =OpTokens=.
+
+* Escrevendo um fragmento novo
+:PROPERTIES:
+:CUSTOM_ID: novo
+:END:
+
+Lista de verificação, na ordem em que é mais fácil:
+
+- [ ] enum =Frag<T>= e trait =HasFrag= (=from_frag=, =as_frag=)
+- [ ] enums de regras com =rules!= (mesmos rótulos e esquemas LaTeX do livro)
+- [ ] =step_frag=, =eval_frag=, =type_frag=, =compile_frag= com a recursão em closure
+- [ ] =fmt_frag=, =latex_frag=, =outline_frag=
+- [ ] tokens e trait de nó para o parser; um átomo ou prefixo que devolve =None=
+  quando o próximo token não é do fragmento
+- [ ] uma linguagem de brinquedo no módulo de testes que só despacha ao fragmento
+- [ ] se o fragmento tem binders: =children_x=, =binder_x=, =rebuild_x=,
+  =same_node_x=, para a linguagem implementar =Syntax=
+
+Se uma política varia, passe-a como argumento (=order: fn(Construct) -> Order=,
+=Strategy=); não crie outra enum de nós.
+
+* Fragmentos que existem
+:PROPERTIES:
+:CUSTOM_ID: existentes
+:END:
+
+| Arquivo           | Nós                               | Notas                                              |
+|-------------------+-----------------------------------+----------------------------------------------------|
+| =bools.rs=        | =true false if=                   | —                                                  |
+| =nats.rs=         | =0 succ pred iszero=              | =MAX_NAT = 256=, numerais até =MAX_NUMERAL = 100=  |
+| =operators.rs=    | =not= e 7 operadores binários     | =BinaryOp=, =Construct=; saturação em =MAX_NAT=    |
+| =lambda.rs=       | =x  λx. t  t t=                   | binders via =Syntax=; =Strategy= como política     |
+| =core.rs=         | —                                 | =ValueRule=, =EvalError<T>=, =TypeError<Ty>=        |
+| =spans.rs=        | —                                 | nós do parser para =SpanTree=                      |
+
+* Segurança contra regressão
+:PROPERTIES:
+:CUSTOM_ID: golden
+:END:
+
+=tests/golden.rs= fixa, para cada linguagem registrada, o comprimento e o hash
+(FNV-1a) da saída de todos os exemplos em todos os comandos e dos relatórios.
+Depois de uma mudança *intencional* na saída:
+
+#+begin_src bash
+GOLDEN_PRINT=1 cargo test --test golden -- --nocapture   # imprime as linhas novas
+#+end_src
+
+e cole as linhas em =GOLDEN=. Uma mudança de refatoração não pode mexer nelas.
+
+* Relação com o specgen
+:PROPERTIES:
+:CUSTOM_ID: specgen
+:END:
+
+O gerador =specgen= (specs em =specs/*.spec=) deve emitir código com esta mesma
+forma. Os fragmentos escritos à mão são a referência: o código gerado deve
+passar nos mesmos testes de brinquedo e no golden.
+
+* Lambda + Bools: o que a composição ensinou
+:PROPERTIES:
+:CUSTOM_ID: lambda-bools
+:END:
+
+A linguagem de brinquedo =LamBool= (testes de =features/lambda.rs=) contém =Lambda=
+e =Bools=. Usa as mesmas funções de cada fragmento sozinho, e os binders alcançam
+os filhos do =if=. Três coisas só aparecem quando há mais de um fragmento:
+
+1. *Binders:* a linguagem implementa =Syntax= juntando as funções dos fragmentos
+   (=children_lambda=/=children_bools=, =rebuild_*=, =same_node_*=,
+   =binder_lambda=). Fragmentos sem binder só dão filhos e reconstrução.
+2. *Início de um operando da aplicação:* =(λx. x) true= só reconhece =true= como
+   argumento se =true= estiver na lista =starts= de =parse_lambda_term=. A lista
+   depende de todos os fragmentos, por isso é parâmetro da linguagem.
+3. *Parênteses de argumentos:* =fmt_lambda= pergunta =arg.is_atom()=. Cada
+   linguagem decide o que é átomo (variáveis e booleanos sim; abstração não).
+
+Pendência: erros com caminho. =eval_lambda= devolve =Located<E>= e
+=eval_bools= devolve =E=; a linguagem precisa de =From<EvalError<T>>= também para
+=Located<E>=. Quando o =stlc= (que localiza erros de avaliação) entrar nos
+fragmentos, =eval_bools=, =eval_nats= e =eval_ops= devem aceitar =Located<E>=.

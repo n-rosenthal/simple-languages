@@ -1,0 +1,136 @@
+#+title: Próximos passos
+#+subtitle: Especificação formal, compiladores e semântica formal (simple-languages)
+#+date: [2026-12-22 Tue]
+#+filetags: :tapl:rust:semantica-formal:compiladores:especificacao-formal:
+#+startup: overview
+#+todo: TODO(t) DOING(d) WAIT(w) | DONE(x) CANCELED(c)
+
+* Onde estamos
+:PROPERTIES:
+:CUSTOM_ID: onde-estamos
+:END:
+
+Repositório =n-rosenthal/simple-languages= (TAPL em Rust). Estado em 2026-12-22,
+branch =natural-on-fragments=:
+
+- Arquitetura em =backbone/=, =features/= e =languages/=; famílias de linguagens
+  por composição de *fragmentos* (herança por composição, não por trait objects).
+- Fragmentos escritos à mão: =bools=, =nats=, =operators=, cada um com testes em
+  uma linguagem de brinquedo.
+- =arith/natural= compõe os três fragmentos: 2005 → 1250 linhas, nenhum código do
+  pai copiado, saída idêntica (teste golden de 16 linguagens).
+- =stlc=, =stlc-rtl= e =stlc-ext= na família =lambda=.
+- Em paralelo: o gerador =specgen= (specs =Booleans=, =Nats=, =Lambda=), que deve
+  gerar o Rust dos fragmentos.
+
+Modelo de fragmento (resumo):
+
+#+begin_src text
+Fragmento = enum de nós genérica no termo final   Bools<T>, Nats<T>, Operators<T>
+          + funções por semântica, com a recursão passada como closure
+            step_*  eval_*  type_*  compile_*  fmt_*  latex_*  outline_*
+          + traits de ligação  HasBools, HasNats, HasOperators  (from_x / as_x)
+          + traits de parser   BoolNode, NatNode, OpNode, Grouped
+Linguagem = enum de fragmentos + despacho (~15 linhas por semântica)
+#+end_src
+
+* Lista de tarefas
+:PROPERTIES:
+:CUSTOM_ID: tarefas
+:END:
+
+** TODO Integrar o patch =natural-on-fragments= em =main=
+- [ ] =cargo test= e =cargo check --manifest-path web/Cargo.toml= verdes
+- [ ] testar o botão de notação no navegador (=lambda= ↔ =nameless=; =stlc= sem botão)
+- [ ] confirmar que =families-trial-bools-nats.patch= saiu do repositório
+- [ ] merge em =main=
+
+** TODO Levar os fragmentos para =org/arith.org=
+Fonte literária: o =.org= é tangled em =src/=. Hoje =features/*.rs= e
+=natural/*.rs= foram editados direto no =.rs=.
+- [ ] mover =features/{core,bools,nats,operators,spans,term,types}.rs= para blocos =src=
+- [ ] mover o novo =natural/*.rs=
+- [ ] =make tangle && make check= (precisa de Emacs)
+- [ ] texto em português: uma seção por fragmento (regras, tipagem, decisões)
+
+** TODO Teste de sessão para =MAX_NESTING= (100)
+Entradas com 100 níveis de parênteses e de =succ= não podem estourar a pilha,
+sobretudo em WASM, porque a recursão por closures acrescenta quadros.
+- [ ] =typed-arith= e =arith-extensions-mixed= em =tests/interpreter.rs=
+- [ ] rodar também a build WASM
+
+** TODO Macro para o despacho de cada linguagem
+Cada linguagem escreve ~15 linhas de =match= por semântica.
+- [ ] decidir se vale uma macro =compose_language!= ou se o specgen gera isso
+- [ ] só depois de duas linguagens a mais usarem os fragmentos
+
+** TODO Atualizar a documentação do projeto
+- [X] plano do /trial/ (assinaturas reais e resultado do gate)
+- [ ] documento de design: seção "resultado do trial"
+- [ ] README: nova árvore =backbone/features/languages=
+
+** TODO Família =lambda= sobre fragmentos
+Depende do resultado do /trial/ (já satisfeito). Fragmentos candidatos:
+- [ ] =Lambda= (variável, abstração, aplicação) com binders e contexto
+- [ ] =Let=, =Unit=, =Pairs=, =Records=, =Variants=, =Refs=, =Exceptions=
+- [ ] =stlc-ext= com tipagem, small-step e big-step no backbone (a compilação fica para depois)
+- [ ] leis genéricas: =case= exaustivo, tipagem de store, =raise= não capturado como resultado final, preservação módulo subtipagem
+
+** TODO Alinhar o =specgen= ao backbone real
+Hoje o backbone do gerador é um /stub/.
+- [ ] gerar =Bools=, =Nats= e =Operators= e comparar com =features/= à mão
+- [ ] rodar o golden test com a saída gerada
+- [ ] suportar =order= (política de ordem) como parâmetro dos fragmentos
+- [ ] backend de índices de De Bruijn (hoje a resolução de nomes é por /string/)
+
+** TODO Compilação e máquina de pilha
+- [ ] regras de correspondência entre a máquina e a semântica (=corresponds=) para cada fragmento
+- [ ] =Lambda= e =Let= compilados para a máquina de ambientes
+- [ ] provas informais/semânticas de correção da compilação para =arith=
+
+* Semântica formal: o que cada trabalho precisa provar
+:PROPERTIES:
+:CUSTOM_ID: semantica
+:END:
+
+| Propriedade                    | Onde é testada                         | Estado        |
+|--------------------------------+----------------------------------------+---------------|
+| Progresso e preservação        | testes por fragmento e do specgen      | arith, lambda |
+| Valores não dão passo          | specgen (59 mil termos de profundidade 2) | feito      |
+| Big-step = forma normal small-step | specgen                            | feito         |
+| Compilação preserva o valor    | =corresponds= na máquina               | só arith      |
+| Subtipagem                     | =stlc-ext=                             | a fazer       |
+
+* Decisões em aberto
+:PROPERTIES:
+:CUSTOM_ID: decisoes
+:END:
+
+- Os fragmentos continuam à mão ou passam a ser /somente/ gerados pelo specgen
+  (e o =.org= guarda apenas as specs)?
+- Onde fica a fonte literária das specs: em =org/arith.org= ou em notas
+  separadas ("Especificação Booleans", "Especificação Nats")?
+- Política de ordem de avaliação: parâmetro de tipo (hoje) ou campo da spec?
+- Nome do diretório: =languages/= (adotado) vs =langs/= (plano original).
+
+* Comandos úteis
+:PROPERTIES:
+:CUSTOM_ID: comandos
+:END:
+
+#+begin_src bash
+cargo test                                   # unitários + golden
+cargo test --test golden                     # só o golden
+GOLDEN_PRINT=1 cargo test --test golden -- --nocapture   # novas linhas do golden
+cargo check --manifest-path web/Cargo.toml   # crate WASM
+make tangle && make check                    # org -> src (precisa de Emacs)
+git add src tests web                        # nunca git add -A (arquivos de patch)
+#+end_src
+
+* Referências
+- Pierce, /Types and Programming Languages/ (caps. 3, 8, 9, 11, 13–15)
+- Projeto "simple-languages": =design/2026-12-17-language-families-design.md=,
+  =plans/2026-12-17-language-families-trial.md=,
+  =design/2026-12-19-booleans-fragment-spec.md=,
+  =design/2026-12-21-nats-fragment-spec.md=,
+  =design/2026-12-22-lambda-fragment-spec.md=
