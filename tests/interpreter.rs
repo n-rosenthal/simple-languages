@@ -327,3 +327,21 @@ fn language_metadata() {
     assert!(s.description().contains("lambda calculus"));
     assert!(s.supports_definitions());
 }
+
+// A recursão dos fragmentos passa por closures, o que acrescenta quadros de
+// pilha: as entradas mais profundas permitidas (MAX_NESTING = 100) têm de
+// continuar respondendo, em todas as semânticas.
+#[test]
+fn deeply_nested_input_does_not_overflow_the_stack() {
+    let parens = format!("{}true{}", "(".repeat(100), ")".repeat(100));
+    let succs = format!("{}0", "succ ".repeat(100));
+    for language in ["typed-arith", "arith-extensions-mixed"] {
+        for input in [&parens, &succs] {
+            let mut s = session(language);
+            for command in Command::ALL {
+                s.set_mode(command);
+                ok(s.submit(input));
+            }
+        }
+    }
+}
