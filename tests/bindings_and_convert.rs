@@ -14,10 +14,7 @@ fn lambda_bindings_emitted_in_report_json() {
 
 #[test]
 fn named_and_nameless_roundtrip_on_identity() {
-    let id = NamedTerm::Lambda {
-        param: "x".into(),
-        body: Box::new(NamedTerm::Var("x".into())),
-    };
+    let id = NamedTerm::lambda("x", NamedTerm::variable("x"));
     let db = to_nameless(&id, &Context::empty()).expect("identidade deve converter");
     let mut ctx = Context::empty();
     let restored = to_named(&db, &mut ctx);

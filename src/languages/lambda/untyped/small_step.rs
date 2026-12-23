@@ -43,6 +43,9 @@ use std::marker::PhantomData;
 
 use crate::backbone::semantics::{LeftToRight, OrderPolicy, Path, RightToLeft, Step, Transition};
 
+use crate::features::lambda::{step_lambda, LamStep as Kind, Strategy};
+use crate::features::term::FamilyTerm;
+
 use super::terms::{Construct, Term};
 
 crate::rules! {
@@ -86,93 +89,18 @@ crate::rules! {
 }
 
 /// A regra aplicada, sem nome de estratégia: cada estratégia converte para a sua.
-#[derive(Clone, Copy)]
-enum Kind {
-    App1,
-    App2,
-    AppAbs,
-    Abs,
+fn reduce(strategy: Strategy, term: &Term) -> Option<(Kind, Term, Path)> {
+    let mut sub = |child: &Term| reduce(strategy, child).map(|(_, next, path)| (next, path));
+    step_lambda(term.node(), strategy, &mut sub)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
-    /// Call-by-value; `left_first` diz se a função é avaliada antes do argumento.
-    Value { left_first: bool },
-    Name,
-    Normal,
-}
+type Mode = Strategy;
 
-/// A regra mais externa, o termo seguinte e o caminho do redex (índices de
-/// filho: λ → corpo `0`; aplicação → função `0`, argumento `1`), sem montar
-/// a `Transition`.
-fn reduce(mode: Mode, term: &Term) -> Option<(Kind, Term, Path)> {
-    // o redex de um filho, com o índice dele na frente do caminho
-    fn through(index: usize, (_, inner, mut path): (Kind, Term, Path)) -> (Term, Path) {
-        path.insert(0, index);
-        (inner, path)
-    }
-
-    match term {
-        Term::Var(_) => None,
-
-        // só a ordem normal reduz sob λ
-        Term::Lambda { param, body } => {
-            if mode != Mode::Normal {
-                return None;
-            }
-            let (inner, path) = through(0, reduce(mode, body)?);
-            Some((Kind::Abs, Term::lambda(param.clone(), inner), path))
-        }
-
-        Term::App { func, arg } => match mode {
-            Mode::Value { left_first } => {
-                // o filho visitado primeiro, até virar valor; depois o outro
-                let func_pending = !func.is_value();
-                let arg_pending = !arg.is_value();
-                let reduce_func = func_pending && (left_first || !arg_pending);
-                let reduce_arg = arg_pending && (!left_first || !func_pending);
-
-                if reduce_func {
-                    let (inner, path) = through(0, reduce(mode, func)?); // função travada: o termo todo trava
-                    return Some((Kind::App1, Term::app(inner, (**arg).clone()), path));
-                }
-                if reduce_arg {
-                    let (inner, path) = through(1, reduce(mode, arg)?);
-                    return Some((Kind::App2, Term::app((**func).clone(), inner), path));
-                }
-                match &**func {
-                    Term::Lambda { param, body } => {
-                        Some((Kind::AppAbs, body.substitute(param, arg), vec![]))
-                    }
-                    _ => None,
-                }
-            }
-
-            Mode::Name | Mode::Normal => {
-                if let Term::Lambda { param, body } = &**func {
-                    return Some((Kind::AppAbs, body.substitute(param, arg), vec![]));
-                }
-                if let Some(step) = reduce(mode, func) {
-                    let (inner, path) = through(0, step);
-                    return Some((Kind::App1, Term::app(inner, (**arg).clone()), path));
-                }
-                // a função é neutra: só a ordem normal continua pelo argumento
-                if mode == Mode::Normal {
-                    let (inner, path) = through(1, reduce(mode, arg)?);
-                    return Some((Kind::App2, Term::app((**func).clone(), inner), path));
-                }
-                None
-            }
-        },
-    }
-}
-
-/// Call-by-value, com a ordem `O` de visita da aplicação (função e argumento).
 pub struct CallByValue<O = LeftToRight>(PhantomData<fn() -> O>);
 
 impl<O: OrderPolicy<Construct>> CallByValue<O> {
     fn mode() -> Mode {
-        Mode::Value { left_first: O::order(&Construct::App).left_first() }
+        Strategy::Value { left_first: O::order(&Construct::App).left_first() }
     }
 }
 
@@ -225,7 +153,7 @@ impl Step for CallByName {
     }
 
     fn step(term: &Term) -> Option<Transition<ByNameRule, Term>> {
-        let (kind, next, path) = reduce(Mode::Name, term)?;
+        let (kind, next, path) = reduce(Strategy::Name, term)?;
         let rule = match kind {
             Kind::App1 | Kind::App2 => ByNameRule::App1,
             Kind::AppAbs | Kind::Abs => ByNameRule::AppAbs,
@@ -242,11 +170,11 @@ impl Step for NormalOrder {
 
     /// Uma forma normal: nenhuma regra se aplica.
     fn is_final(term: &Term) -> bool {
-        reduce(Mode::Normal, term).is_none()
+        reduce(Strategy::Normal, term).is_none()
     }
 
     fn step(term: &Term) -> Option<Transition<NormalOrderRule, Term>> {
-        let (kind, next, path) = reduce(Mode::Normal, term)?;
+        let (kind, next, path) = reduce(Strategy::Normal, term)?;
         let rule = match kind {
             Kind::App1 => NormalOrderRule::App1,
             Kind::App2 => NormalOrderRule::App2,

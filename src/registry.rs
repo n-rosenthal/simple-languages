@@ -82,7 +82,7 @@ const ENTRIES: &[LanguageEntry] = &[
     entry::<StlcRtl>(),
     LanguageEntry {
         name: "stlc-ext",
-        family: "stlc",
+        family: "lambda",
         family_title: "Simply Typed Lambda Calculus",
         description: "simply typed lambda calculus with unit, let, pairs, records, variants, refs, exceptions and subtyping",
         axes: crate::languages::lambda::stlc_ext::ext_language::StlcExt::axes(),

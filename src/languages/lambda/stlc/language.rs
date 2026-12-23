@@ -109,7 +109,7 @@ const SYNTAX: &[Syntax] = &[
 
 impl<O: Flavor> Language for StlcBy<O> {
     const NAME: &'static str = O::NAME;
-    const FAMILY: &'static str = "stlc";
+    const FAMILY: &'static str = "lambda";
     const FAMILY_TITLE: &'static str = "Simply Typed Lambda Calculus";
     const AXES: &'static [crate::backbone::runtime::language::AxisValue] = O::AXES;
     const DESCRIPTION: &'static str = O::DESCRIPTION;

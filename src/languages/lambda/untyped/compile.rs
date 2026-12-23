@@ -14,74 +14,30 @@
 //!
 //! Termos abertos são rejeitados na compilação.
 
-use std::fmt;
 use std::marker::PhantomData;
 
-use crate::backbone::machine::{code, Compile, Instr, Program, Value as MachineValue};
+use crate::backbone::machine::{Compile, Instr, Program, Value as MachineValue};
 use crate::backbone::semantics::{LeftToRight, OrderPolicy};
 
 use crate::backbone::render::outline::Located;
+use crate::features::lambda::{compile_lambda, Lambda, LambdaCompileError};
+
 use super::terms::{Construct, Term};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CompileError {
-    UnboundVariable { name: String },
-}
-
-impl fmt::Display for CompileError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnboundVariable { name } => write!(f, "unbound variable `{name}`"),
-        }
-    }
-}
-
-impl std::error::Error for CompileError {}
+pub type CompileError = LambdaCompileError;
 
 pub struct LambdaCompiler<O = LeftToRight>(PhantomData<fn() -> O>);
 
-/// `names` guarda os binders em escopo, do mais externo ao mais interno:
-/// o índice de de Bruijn é a distância até o último.
 fn go<O: OrderPolicy<Construct>>(
     term: &Term,
     names: &mut Vec<String>,
     out: &mut Vec<Instr>,
 ) -> Result<(), Located<CompileError>> {
-    match term {
-        Term::Var(name) => {
-            let position = names.iter().rposition(|bound| bound == name).ok_or_else(|| {
-                Located::at(CompileError::UnboundVariable { name: name.clone() }, vec![])
-            })?;
-            out.push(Instr::Access(names.len() - 1 - position));
-        }
-        Term::Lambda { param, body } => {
-            let mut inner = Vec::new();
-            names.push(param.clone());
-            let result = go::<O>(body, names, &mut inner);
-            names.pop();
-            result.map_err(|e| e.under(0))?;
-            out.push(Instr::Closure(code(inner)));
-        }
-        Term::App { func, arg } => {
-            if O::order(&Construct::App).left_first() {
-                go::<O>(func, names, out).map_err(|e| e.under(0))?;
-                go::<O>(arg, names, out).map_err(|e| e.under(1))?;
-            } else {
-                // o binder extra tem um nome que nenhuma variável do programa tem
-                let mut inner = Vec::new();
-                names.push(String::new());
-                let result = go::<O>(func, names, &mut inner);
-                names.pop();
-                result.map_err(|e| e.under(0))?;
-                inner.push(Instr::Access(0));
-                inner.push(Instr::Apply);
-                out.push(Instr::Closure(code(inner)));
-                go::<O>(arg, names, out).map_err(|e| e.under(1))?;
-            }
-            out.push(Instr::Apply);
-        }
-    }
-    Ok(())
+    let left_first = O::order(&Construct::App).left_first();
+    let mut sub = |child: &Term, names: &mut Vec<String>, out: &mut Vec<Instr>| {
+        go::<O>(child, names, out)
+    };
+    compile_lambda(term.node(), left_first, names, &mut sub, out)
 }
 
 impl<O: OrderPolicy<Construct>> Compile for LambdaCompiler<O> {
@@ -99,9 +55,7 @@ impl<O: OrderPolicy<Construct>> Compile for LambdaCompiler<O> {
         go::<O>(term, &mut Vec::new(), &mut Vec::new()).err().map(|located| located.path)
     }
 
-    /// Uma closure corresponde a uma abstração (não há igualdade
-    /// extensional entre funções).
     fn corresponds(machine: &MachineValue, source: &Term) -> bool {
-        matches!((machine, source), (MachineValue::Closure(_), Term::Lambda { .. }))
+        matches!((machine, source.node()), (MachineValue::Closure(_), Lambda::Abs { .. }))
     }
 }

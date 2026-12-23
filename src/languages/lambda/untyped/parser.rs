@@ -6,8 +6,11 @@
 //! abstraction ::= "λ" IDENT "." term        (o corpo vai o mais à direita possível)
 //! ```
 
-use crate::backbone::syntax::frontend::{delimited, left_chain, parse_complete};
+use crate::backbone::syntax::frontend::parse_complete;
+use crate::backbone::syntax::source::Span;
 use crate::backbone::Parser;
+use crate::features::lambda::{parse_lambda_atom, parse_lambda_term, LambdaNode, LambdaTokens};
+use crate::features::term::Grouped;
 
 use super::terms::Term;
 use super::token::{LambdaToken, LambdaTokenType};
@@ -17,8 +20,46 @@ use LambdaTokenType as T;
 pub type TokenStream<'a> = crate::backbone::syntax::frontend::TokenStream<'a, LambdaTokenType>;
 pub type ParseError = crate::backbone::syntax::frontend::ParseError<LambdaTokenType>;
 
-/// Os tokens que começam um átomo, e portanto continuam uma aplicação.
-pub(super) const APPLICATION_STARTS: &[LambdaTokenType] = &[T::Identifier, T::LParen, T::Lambda];
+impl LambdaTokens for T {
+    const LAMBDA: Self = T::Lambda;
+    const DOT: Self = T::Dot;
+    const IDENT: Self = T::Identifier;
+    const LPAREN: Self = T::LParen;
+    const RPAREN: Self = T::RParen;
+}
+
+impl Grouped for Term {
+    fn grouped(self, _: usize, _: usize) -> Self {
+        self
+    }
+}
+
+impl LambdaNode for Term {
+    fn var(name: String, _: Span) -> Self {
+        Term::variable(name)
+    }
+    fn abs(param: String, body: Self, _: Span) -> Self {
+        Term::lambda(param, body)
+    }
+    fn app(func: Self, arg: Self) -> Self {
+        Term::app(func, arg)
+    }
+}
+
+/// A gramática, para qualquer nó que o fragmento saiba construir: `Term` ou
+/// `SpanTree` (as posições dos subtermos).
+///
+/// ```text
+/// term ::= atom atom*                     (associa à esquerda)
+/// atom ::= x | λx. term | ( term )
+/// ```
+pub(super) fn term<N: LambdaNode>(stream: &mut TokenStream<'_>) -> Result<N, ParseError> {
+    parse_lambda_term(stream, &atom::<N>)
+}
+
+fn atom<N: LambdaNode>(stream: &mut TokenStream<'_>) -> Result<N, ParseError> {
+    parse_lambda_atom(stream, &term::<N>).unwrap_or_else(|| Err(stream.unexpected()))
+}
 
 pub struct LambdaParser;
 
@@ -27,28 +68,8 @@ impl LambdaParser {
         Self
     }
 
-    /// term ::= atom atom*
-    fn parse_term(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        left_chain(stream, APPLICATION_STARTS, &Self::parse_atom, &Term::app)
-    }
-
-    fn parse_atom(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        match stream.peek_kind() {
-            Some(T::Lambda) => {
-                stream.next();
-                let param = stream.expect(T::Identifier)?;
-                stream.expect(T::Dot)?;
-                let body = Self::parse_term(stream)?;
-                Ok(Term::lambda(param.lexeme, body))
-            }
-            Some(T::LParen) => delimited(stream, T::LParen, T::RParen, Self::parse_term),
-            Some(T::Identifier) => Ok(Term::variable(stream.advance()?.lexeme)),
-            _ => Err(stream.unexpected()),
-        }
-    }
-
     pub fn parse_tokens(&self, tokens: &[LambdaToken]) -> Result<Term, ParseError> {
-        parse_complete(tokens, Self::parse_term)
+        parse_complete(tokens, term::<Term>)
     }
 }
 

@@ -16,27 +16,15 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::backbone::semantics::{BigStep, Derivation, Eval, EvalDerivation, LeftToRight, OrderPolicy};
+use crate::backbone::semantics::{BigStep, EvalDerivation, LeftToRight, OrderPolicy};
 
-use crate::backbone::render::outline::{under, Located};
+use crate::backbone::render::outline::Located;
+use crate::features::lambda::{eval_lambda, LamEvalRule, LambdaEvalError};
 use super::terms::{Construct, Term};
 
 /// Profundidade máxima da derivação (protege contra ω e contra a pilha
 /// pequena do WebAssembly).
 pub const MAX_DEPTH: usize = 200;
-
-crate::rules! {
-    pub enum EvalRule {
-        Abs => "E-Abs" { [] => r"\lambda x.\, t \Downarrow \lambda x.\, t" },
-        App => "E-App" {
-            [
-                r"t_1 \Downarrow \lambda x.\, t_{12}",
-                r"t_2 \Downarrow v_2",
-                r"[x \mapsto v_2]\, t_{12} \Downarrow v"
-            ] => r"t_1\ t_2 \Downarrow v"
-        },
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EvalError {
@@ -63,6 +51,17 @@ impl fmt::Display for EvalError {
 
 impl std::error::Error for EvalError {}
 
+impl From<LambdaEvalError<Term>> for EvalError {
+    fn from(error: LambdaEvalError<Term>) -> Self {
+        match error {
+            LambdaEvalError::UnboundVariable { name } => Self::UnboundVariable { name },
+            LambdaEvalError::NotAFunction { found } => Self::NotAFunction { found },
+        }
+    }
+}
+
+pub type EvalRule = LamEvalRule;
+
 pub struct LambdaBigStep<O = LeftToRight>(PhantomData<fn() -> O>);
 
 impl<O: OrderPolicy<Construct>> LambdaBigStep<O> {
@@ -70,50 +69,9 @@ impl<O: OrderPolicy<Construct>> LambdaBigStep<O> {
         if depth > MAX_DEPTH {
             return Err(Located::at(EvalError::TooDeep { limit: MAX_DEPTH }, vec![]));
         }
-
-        match term {
-            Term::Var(name) => {
-                Err(Located::at(EvalError::UnboundVariable { name: name.clone() }, vec![]))
-            }
-
-            Term::Lambda { .. } => Ok(Derivation::axiom(
-                Eval { term: term.clone(), value: term.clone() },
-                EvalRule::Abs,
-            )),
-
-            Term::App { func, arg } => {
-                let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
-                    let func_derivation = under!(Self::eval(func, depth + 1), 0);
-                    (func_derivation, under!(Self::eval(arg, depth + 1), 1))
-                } else {
-                    let arg_derivation = under!(Self::eval(arg, depth + 1), 1);
-                    (under!(Self::eval(func, depth + 1), 0), arg_derivation)
-                };
-
-                let (param, body) = match &func_derivation.conclusion.value {
-                    Term::Lambda { param, body } => (param.clone(), body.clone()),
-                    other => {
-                        return Err(Located::at(
-                            EvalError::NotAFunction { found: other.clone() },
-                            vec![0],
-                        ))
-                    }
-                };
-
-                // o corpo instanciado não existe no texto: o culpado é a aplicação
-                let instantiated = body.substitute(&param, &arg_derivation.conclusion.value);
-                let body_derivation = match Self::eval(&instantiated, depth + 1) {
-                    Ok(derivation) => derivation,
-                    Err(e) => return Err(Located::at(e.error, vec![])),
-                };
-
-                Ok(Derivation::node(
-                    Eval { term: term.clone(), value: body_derivation.conclusion.value.clone() },
-                    EvalRule::App,
-                    vec![func_derivation, arg_derivation, body_derivation],
-                ))
-            }
-        }
+        let left_first = O::order(&Construct::App).left_first();
+        let mut sub = |child: &Term| Self::eval(child, depth + 1);
+        eval_lambda(term, term.node(), left_first, &mut sub)
     }
 }
 

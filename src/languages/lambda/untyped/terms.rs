@@ -4,9 +4,14 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::backbone::render::outline::Outline;
-
 use crate::backbone::semantics::substitution::NamedSubstitutionTerm;
 use crate::backbone::syntax::binders::{Binder, Syntax};
+use crate::backbone::ToLatex;
+use crate::features::lambda::{
+    as_var_lambda, binder_lambda, children_lambda, fmt_lambda, latex_lambda, outline_lambda,
+    rebuild_lambda, same_node_lambda, HasLambda, Lambda,
+};
+use crate::features::term::FamilyTerm;
 
 /// As construções com mais de um filho, para as
 /// [relações de ordem](crate::backbone::semantics::OrderPolicy): na aplicação,
@@ -16,32 +21,50 @@ pub enum Construct {
     App,
 }
 
+/// O termo de `lambda` é o fragmento [`Lambda`] e nada mais.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
-    /// `x`
-    Var(String),
-    /// `λx. body`
-    Lambda { param: String, body: Box<Term> },
-    /// `f x`
-    App { func: Box<Term>, arg: Box<Term> },
+    Lam(Lambda<Term>),
+}
+
+impl HasLambda for Term {
+    fn from_lambda(node: Lambda<Self>) -> Self {
+        Self::Lam(node)
+    }
+    fn as_lambda(&self) -> Option<&Lambda<Self>> {
+        let Self::Lam(node) = self;
+        Some(node)
+    }
+}
+
+impl FamilyTerm for Term {
+    /// Os valores do call-by-value e do call-by-name: as abstrações.
+    fn is_value(&self) -> bool {
+        matches!(self.node(), Lambda::Abs { .. })
+    }
+
+    fn is_atom(&self) -> bool {
+        matches!(self.node(), Lambda::Var(_))
+    }
 }
 
 impl Term {
     pub fn variable(name: impl Into<String>) -> Self {
-        Self::Var(name.into())
+        Self::Lam(Lambda::Var(name.into()))
     }
 
     pub fn lambda(param: impl Into<String>, body: Term) -> Self {
-        Self::Lambda { param: param.into(), body: Box::new(body) }
+        Self::Lam(Lambda::Abs { param: param.into(), body: Box::new(body) })
     }
 
     pub fn app(func: Term, arg: Term) -> Self {
-        Self::App { func: Box::new(func), arg: Box::new(arg) }
+        Self::Lam(Lambda::App { func: Box::new(func), arg: Box::new(arg) })
     }
 
-    /// Os valores do call-by-value e do call-by-name: as abstrações.
-    pub fn is_value(&self) -> bool {
-        matches!(self, Term::Lambda { .. })
+    /// O nó do fragmento (o único que este termo tem).
+    pub fn node(&self) -> &Lambda<Term> {
+        let Self::Lam(node) = self;
+        node
     }
 
     /// Variáveis livres (ver [`Syntax::free_vars`]).
@@ -58,55 +81,36 @@ impl Term {
     pub fn alpha_eq(&self, other: &Term) -> bool {
         Syntax::alpha_eq(self, other)
     }
+
+    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
+    pub fn outline(&self) -> Outline {
+        outline_lambda(self.node(), &|t: &Term| t.outline())
+    }
 }
 
 impl Syntax for Term {
     fn as_var(&self) -> Option<&str> {
-        match self {
-            Term::Var(x) => Some(x),
-            _ => None,
-        }
+        as_var_lambda(self.node())
     }
 
     fn var(name: String) -> Self {
-        Term::Var(name)
+        Term::variable(name)
     }
 
     fn children(&self) -> Vec<&Term> {
-        match self {
-            Term::Var(_) => vec![],
-            Term::Lambda { body, .. } => vec![body],
-            Term::App { func, arg } => vec![func, arg],
-        }
+        children_lambda(self.node())
     }
 
     fn binder(&self) -> Option<Binder<'_>> {
-        match self {
-            Term::Lambda { param, .. } => Some(Binder { name: param, scope: &[0] }),
-            _ => None,
-        }
+        binder_lambda(self.node())
     }
 
     fn rebuild(&self, binder: Option<String>, children: Vec<Term>) -> Term {
-        let mut kids = children.into_iter();
-        match self {
-            Term::Var(_) => self.clone(),
-            Term::Lambda { param, .. } => Term::lambda(
-                binder.unwrap_or_else(|| param.clone()),
-                kids.next().expect("a lambda has a body"),
-            ),
-            Term::App { .. } => Term::app(
-                kids.next().expect("an application has a function"),
-                kids.next().expect("an application has an argument"),
-            ),
-        }
+        rebuild_lambda(self.node(), binder, children)
     }
 
     fn same_node(&self, other: &Term) -> bool {
-        matches!(
-            (self, other),
-            (Term::Lambda { .. }, Term::Lambda { .. }) | (Term::App { .. }, Term::App { .. })
-        )
+        same_node_lambda(self.node(), other.node())
     }
 }
 
@@ -118,33 +122,12 @@ impl NamedSubstitutionTerm for Term {
 
 impl fmt::Display for Term {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Var(x) => write!(f, "{x}"),
-            Self::Lambda { param, body } => write!(f, "λ{param}. {body}"),
-            Self::App { func, arg } => {
-                // só uma abstração à esquerda precisa de parênteses (ela se
-                // estende o mais à direita possível)
-                match **func {
-                    Term::Lambda { .. } => write!(f, "({func})")?,
-                    _ => write!(f, "{func}")?,
-                }
-                write!(f, " ")?;
-                match **arg {
-                    Term::Var(_) => write!(f, "{arg}"),
-                    _ => write!(f, "({arg})"),
-                }
-            }
-        }
+        fmt_lambda(self.node(), f)
     }
 }
 
-impl Term {
-    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
-    pub fn outline(&self) -> Outline {
-        match self {
-            Term::Var(name) => Outline::leaf(name.clone()),
-            Term::Lambda { param, body } => Outline::new(format!("λ{param}"), vec![body.outline()]),
-            Term::App { func, arg } => Outline::new("app", vec![func.outline(), arg.outline()]),
-        }
+impl ToLatex for Term {
+    fn to_latex(&self) -> String {
+        latex_lambda(self.node())
     }
 }

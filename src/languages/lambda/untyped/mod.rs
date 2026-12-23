@@ -23,7 +23,6 @@ pub mod small_step;
 pub mod big_step;
 pub mod compile;
 pub mod language;
-mod latex_impls;
 
 /// O scanner é o compartilhado.
 pub use crate::backbone::syntax::source::{LineScanner as LambdaScanner, ScanError};

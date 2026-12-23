@@ -46,3 +46,17 @@ impl OpNode for SpanTree {
         SpanTree::covering(lhs.span.start, vec![lhs, rhs])
     }
 }
+
+impl super::lambda::LambdaNode for SpanTree {
+    fn var(_: String, span: Span) -> Self {
+        SpanTree::leaf(span)
+    }
+
+    fn abs(_: String, body: Self, start: Span) -> Self {
+        SpanTree::covering(start.start, vec![body])
+    }
+
+    fn app(func: Self, arg: Self) -> Self {
+        SpanTree::covering(func.span.start, vec![func, arg])
+    }
+}

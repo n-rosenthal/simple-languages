@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::backbone::syntax::context::Context;
+use crate::features::lambda::Lambda;
 use crate::languages::lambda::untyped::terms::Term as NamedTerm;
 use crate::languages::lambda::nameless::terms::Term as NamelessTerm;
 
@@ -30,17 +31,17 @@ pub fn to_nameless(
     term: &NamedTerm,
     ctx: &Context<()>,
 ) -> Result<NamelessTerm, ConversionError> {
-    match term {
-        NamedTerm::Var(name) => ctx
+    match term.node() {
+        Lambda::Var(name) => ctx
             .lookup_index(name)
             .map(NamelessTerm::Var)
             .ok_or_else(|| ConversionError::UnboundVariable { name: name.clone() }),
-        NamedTerm::Lambda { param, body } => {
+        Lambda::Abs { param, body } => {
             let extended = ctx.extend(param.clone(), ());
             let body_db = to_nameless(body, &extended)?;
             Ok(NamelessTerm::Abs(Box::new(body_db)))
         }
-        NamedTerm::App { func, arg } => {
+        Lambda::App { func, arg } => {
             let func_db = to_nameless(func, ctx)?;
             let arg_db = to_nameless(arg, ctx)?;
             Ok(NamelessTerm::App(Box::new(func_db), Box::new(arg_db)))
@@ -56,24 +57,18 @@ pub fn to_named(term: &NamelessTerm, ctx: &mut Context<()>) -> NamedTerm {
                 .get(*idx)
                 .map(|(n, _)| n.to_string())
                 .unwrap_or_else(|| format!("_free{idx}"));
-            NamedTerm::Var(name)
+            NamedTerm::variable(name)
         }
         NamelessTerm::Abs(body) => {
             let fresh = ctx.fresh_name("x");
             let mut inner_ctx = ctx.extend(fresh.clone(), ());
             let body_named = to_named(body, &mut inner_ctx);
-            NamedTerm::Lambda {
-                param: fresh,
-                body: Box::new(body_named),
-            }
+            NamedTerm::lambda(fresh, body_named)
         }
         NamelessTerm::App(func, arg) => {
             let func_named = to_named(func, ctx);
             let arg_named = to_named(arg, ctx);
-            NamedTerm::App {
-                func: Box::new(func_named),
-                arg: Box::new(arg_named),
-            }
+            NamedTerm::app(func_named, arg_named)
         }
     }
 }
@@ -85,25 +80,20 @@ mod tests {
     #[test]
     fn roundtrip_closed_combinator_preserves_alpha_equivalence() {
         // S = λx. λy. λz. x z (y z)
-        let s = NamedTerm::Lambda {
-            param: "x".into(),
-            body: Box::new(NamedTerm::Lambda {
-                param: "y".into(),
-                body: Box::new(NamedTerm::Lambda {
-                    param: "z".into(),
-                    body: Box::new(NamedTerm::App {
-                        func: Box::new(NamedTerm::App {
-                            func: Box::new(NamedTerm::Var("x".into())),
-                            arg: Box::new(NamedTerm::Var("z".into())),
-                        }),
-                        arg: Box::new(NamedTerm::App {
-                            func: Box::new(NamedTerm::Var("y".into())),
-                            arg: Box::new(NamedTerm::Var("z".into())),
-                        }),
-                    }),
-                }),
-            }),
-        };
+        let v = |n: &str| NamedTerm::variable(n);
+        let s = NamedTerm::lambda(
+            "x",
+            NamedTerm::lambda(
+                "y",
+                NamedTerm::lambda(
+                    "z",
+                    NamedTerm::app(
+                        NamedTerm::app(v("x"), v("z")),
+                        NamedTerm::app(v("y"), v("z")),
+                    ),
+                ),
+            ),
+        );
 
         let ctx = Context::empty();
         let db = to_nameless(&s, &ctx).expect("termo fechado deve converter");
@@ -114,7 +104,7 @@ mod tests {
 
     #[test]
     fn unbound_variable_returns_error() {
-        let free = NamedTerm::Var("y".into());
+        let free = NamedTerm::variable("y");
         let err = to_nameless(&free, &Context::empty()).unwrap_err();
         assert_eq!(err, ConversionError::UnboundVariable { name: "y".into() });
     }

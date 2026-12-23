@@ -96,7 +96,7 @@ impl Runner for StlcExtRunner {
     }
 
     fn family(&self) -> &'static str {
-        "stlc"
+        "lambda"
     }
 
     fn family_title(&self) -> &'static str {
@@ -115,10 +115,10 @@ impl Runner for StlcExtRunner {
     fn report(&self, source: &str) -> String {
         match StlcExt::run_source(source, 256) {
             Ok((ty, res)) => format!(
-                r#"{{"language":"stlc-ext","family":{{"id":"stlc","title":"Simply Typed Lambda Calculus"}},"ok":true,"type":"{ty:?}","result":"{res:?}"}}"#
+                r#"{{"language":"stlc-ext","family":{{"id":"lambda","title":"Simply Typed Lambda Calculus"}},"ok":true,"type":"{ty:?}","result":"{res:?}"}}"#
             ),
             Err(err) => format!(
-                r#"{{"language":"stlc-ext","family":{{"id":"stlc","title":"Simply Typed Lambda Calculus"}},"ok":false,"error":"{}"}}"#,
+                r#"{{"language":"stlc-ext","family":{{"id":"lambda","title":"Simply Typed Lambda Calculus"}},"ok":false,"error":"{}"}}"#,
                 err.replace('"', "\\\"")
             ),
         }
@@ -145,7 +145,7 @@ impl Interpreter for StlcExtSession {
     }
 
     fn family(&self) -> &'static str {
-        "stlc"
+        "lambda"
     }
 
     fn family_title(&self) -> &'static str {
