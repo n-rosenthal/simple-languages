@@ -172,11 +172,22 @@ function bindingsPanel(bindings) {
   );
 }
 
+// A mesma linguagem λ, com nomes ou em índices de De Bruijn: o par vem da
+// estratégia (a família "lambda" também tem o stlc, que não tem versão nameless).
+const NOTATION_PAIRS = {
+  lambda: "nameless",
+  "lambda-name": "nameless-name",
+  "lambda-normal": "nameless-normal",
+};
+const NOTATION_BACK = Object.fromEntries(Object.entries(NOTATION_PAIRS).map(([n, d]) => [d, n]));
+
 function notationSwitcher(report, onSwitchNotation) {
-  const famId = report?.family?.id;
-  if (!onSwitchNotation || (famId !== "lambda" && famId !== "nameless_terms")) return null;
-  const targetLang = famId === "lambda" ? "nameless_terms" : "lambda";
-  const label = famId === "lambda" ? "Ver em De Bruijn (nameless)" : "Ver com nomes (lambda)";
+  const lang = report?.language;
+  if (!onSwitchNotation) return null;
+  const named = lang in NOTATION_PAIRS;
+  const targetLang = named ? NOTATION_PAIRS[lang] : NOTATION_BACK[lang];
+  if (!targetLang) return null;
+  const label = named ? "Ver em De Bruijn (nameless)" : "Ver com nomes (lambda)";
   return el("button", {
     type: "button",
     class: "rv-notation-toggle",
