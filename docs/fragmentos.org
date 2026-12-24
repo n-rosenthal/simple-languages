@@ -185,3 +185,18 @@ fragmentos, =eval_bools=, =eval_nats= e =eval_ops= devem aceitar =Located<E>=.
   livre) com o caminho certo; =compile_bools= continua infalível para a aritmética.
 - *=is_open=:* =FamilyTerm::is_open= diz se o termo se estende o mais à direita
   possível (=λ=, =if=); =fmt_lambda= o parentetiza à esquerda de uma aplicação.
+
+* Lets: unit e let (primeira fatia do stlc-ext)
+
+=features/lets.rs= tem =Lets<T> { Unit, Let { binder, bound, body } }= (TAPL, cap. 11).
+- *Binder:* o =let= liga o nome só no corpo (filho 1): =binder_lets= devolve
+  =scope: &[1]=. As variáveis vêm do fragmento =Lambda=.
+- *Regras:* =E-LetV=, =E-Let= (small-step), =E-Unit=, =E-Let= (big-step), =T-Unit=,
+  =T-Let= (tipagem, corpo em =Γ, x:T1=). =UnitType= pede o tipo =Unit=.
+- *Erro no corpo instanciado:* como no =Lambda=, o culpado é o próprio =let=
+  (caminho vazio), porque o corpo instanciado não existe no texto.
+- *Compilação:* =let x = b in t= vira =closure(t); b; apply=.
+- *Teste:* a linguagem de brinquedo =LetT= (Lets + Bools + Lambda) cobre parser,
+  impressão, substituição sem captura, os dois passos, a derivação com o
+  contexto estendido e os caminhos dos erros. O fragmento ainda não está ligado
+  ao =stlc-ext=: o próximo passo é pares e registros, e só então trocar o =ExtTerm=.

@@ -15,3 +15,7 @@ pub trait BoolType: Clone + PartialEq + Display {
 pub trait NatType: BoolType {
     fn nat() -> Self;
 }
+
+pub trait UnitType: Clone + PartialEq + Display {
+    fn unit() -> Self;
+}

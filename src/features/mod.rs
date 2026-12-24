@@ -9,5 +9,6 @@ pub mod types;
 pub mod bools;
 pub mod nats;
 pub mod lambda;
+pub mod lets;
 pub mod operators;
 pub mod spans;

@@ -21,7 +21,6 @@ use crate::backbone::semantics::{LeftToRight, OrderPolicy, Path, RightToLeft, St
 
 use crate::features::bools::{step_bools, BoolStepRule};
 use crate::features::lambda::{step_lambda, ByValueRule, Strategy};
-use crate::features::term::FamilyTerm;
 
 use super::terms::{Construct, Term};
 
