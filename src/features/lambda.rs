@@ -13,29 +13,49 @@ use std::fmt;
 use crate::backbone::machine::{code, Instr};
 use crate::backbone::render::latex::ident;
 use crate::backbone::render::outline::{Located, Outline};
-use crate::backbone::semantics::{Derivation, Eval, Path, Rule};
+use crate::backbone::semantics::{Derivation, Eval, Path, Rule, Typed};
+use crate::backbone::syntax::context::Context;
 use crate::backbone::syntax::binders::{Binder, Syntax};
 use crate::backbone::syntax::frontend::{left_chain, ParseError, TokenStream};
 use crate::backbone::syntax::source::Span;
 
+use super::core::TypingDer;
 use super::term::{FamilyTerm, Grouped};
 
+/// A anotação de um binder: `()` no λ sem tipos, o tipo do parâmetro no λ
+/// tipado (`λx:T. t`). O fragmento só precisa copiá-la, compará-la e imprimi-la.
+pub trait Annotation: Clone + PartialEq {
+    /// O que vem logo depois do nome do parâmetro: `""` ou `":T"`.
+    fn plain(&self) -> String;
+    /// O mesmo em LaTeX, ao lado do parâmetro.
+    fn latex(&self) -> String;
+}
+
+impl Annotation for () {
+    fn plain(&self) -> String {
+        String::new()
+    }
+    fn latex(&self) -> String {
+        String::new()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Lambda<T> {
+pub enum Lambda<T, A = ()> {
     /// `x`
     Var(String),
-    /// `λx. body`
-    Abs { param: String, body: Box<T> },
+    /// `λx. body`, ou `λx:A. body`
+    Abs { param: String, ann: A, body: Box<T> },
     /// `f x`
     App { func: Box<T>, arg: Box<T> },
 }
 
-pub trait HasLambda: FamilyTerm + Syntax {
-    fn from_lambda(node: Lambda<Self>) -> Self;
-    fn as_lambda(&self) -> Option<&Lambda<Self>>;
+pub trait HasLambda<A = ()>: FamilyTerm + Syntax {
+    fn from_lambda(node: Lambda<Self, A>) -> Self;
+    fn as_lambda(&self) -> Option<&Lambda<Self, A>>;
 }
 
-fn is_abs<T: HasLambda>(term: &T) -> bool {
+fn is_abs<T: HasLambda<A>, A>(term: &T) -> bool {
     matches!(term.as_lambda(), Some(Lambda::Abs { .. }))
 }
 
@@ -43,14 +63,14 @@ fn is_abs<T: HasLambda>(term: &T) -> bool {
 // Binders (para `impl Syntax`)
 // =============================================================================
 
-pub fn as_var_lambda<T>(node: &Lambda<T>) -> Option<&str> {
+pub fn as_var_lambda<T, A>(node: &Lambda<T, A>) -> Option<&str> {
     match node {
         Lambda::Var(x) => Some(x),
         _ => None,
     }
 }
 
-pub fn children_lambda<T>(node: &Lambda<T>) -> Vec<&T> {
+pub fn children_lambda<T, A>(node: &Lambda<T, A>) -> Vec<&T> {
     match node {
         Lambda::Var(_) => vec![],
         Lambda::Abs { body, .. } => vec![body],
@@ -58,23 +78,24 @@ pub fn children_lambda<T>(node: &Lambda<T>) -> Vec<&T> {
     }
 }
 
-pub fn binder_lambda<T>(node: &Lambda<T>) -> Option<Binder<'_>> {
+pub fn binder_lambda<T, A>(node: &Lambda<T, A>) -> Option<Binder<'_>> {
     match node {
         Lambda::Abs { param, .. } => Some(Binder { name: param, scope: &[0] }),
         _ => None,
     }
 }
 
-pub fn rebuild_lambda<T: HasLambda>(
-    node: &Lambda<T>,
+pub fn rebuild_lambda<T: HasLambda<A>, A: Annotation>(
+    node: &Lambda<T, A>,
     binder: Option<String>,
     children: Vec<T>,
 ) -> T {
     let mut kids = children.into_iter();
     T::from_lambda(match node {
         Lambda::Var(x) => Lambda::Var(x.clone()),
-        Lambda::Abs { param, .. } => Lambda::Abs {
+        Lambda::Abs { param, ann, .. } => Lambda::Abs {
             param: binder.unwrap_or_else(|| param.clone()),
+            ann: ann.clone(),
             body: Box::new(kids.next().expect("a lambda has a body")),
         },
         Lambda::App { .. } => Lambda::App {
@@ -84,11 +105,14 @@ pub fn rebuild_lambda<T: HasLambda>(
     })
 }
 
-pub fn same_node_lambda<T>(a: &Lambda<T>, b: &Lambda<T>) -> bool {
-    matches!(
-        (a, b),
-        (Lambda::Abs { .. }, Lambda::Abs { .. }) | (Lambda::App { .. }, Lambda::App { .. })
-    )
+/// Duas abstrações só são "o mesmo nó" se a anotação for a mesma: `λx:A. x` e
+/// `λx:B. x` não são α-equivalentes.
+pub fn same_node_lambda<T, A: Annotation>(a: &Lambda<T, A>, b: &Lambda<T, A>) -> bool {
+    match (a, b) {
+        (Lambda::Abs { ann: x, .. }, Lambda::Abs { ann: y, .. }) => x == y,
+        (Lambda::App { .. }, Lambda::App { .. }) => true,
+        _ => false,
+    }
 }
 
 // =============================================================================
@@ -117,8 +141,8 @@ pub enum LamStep {
 }
 
 /// Um passo de `node`; `sub` reduz um subtermo e diz onde.
-pub fn step_lambda<T: HasLambda>(
-    node: &Lambda<T>,
+pub fn step_lambda<T: HasLambda<A>, A: Annotation>(
+    node: &Lambda<T, A>,
     strategy: Strategy,
     sub: &mut dyn FnMut(&T) -> Option<(T, Path)>,
 ) -> Option<(LamStep, T, Path)> {
@@ -127,7 +151,7 @@ pub fn step_lambda<T: HasLambda>(
         path.insert(0, index);
         (inner, path)
     }
-    fn app<T: HasLambda>(func: T, arg: T) -> T {
+    fn app<T: HasLambda<A>, A>(func: T, arg: T) -> T {
         T::from_lambda(Lambda::App { func: Box::new(func), arg: Box::new(arg) })
     }
 
@@ -135,12 +159,16 @@ pub fn step_lambda<T: HasLambda>(
         Lambda::Var(_) => None,
 
         // só a ordem normal reduz sob λ
-        Lambda::Abs { param, body } => {
+        Lambda::Abs { param, ann, body } => {
             if strategy != Strategy::Normal {
                 return None;
             }
             let (inner, path) = through(0, sub(body)?);
-            let next = T::from_lambda(Lambda::Abs { param: param.clone(), body: Box::new(inner) });
+            let next = T::from_lambda(Lambda::Abs {
+                param: param.clone(),
+                ann: ann.clone(),
+                body: Box::new(inner),
+            });
             Some((LamStep::Abs, next, path))
         }
 
@@ -161,7 +189,7 @@ pub fn step_lambda<T: HasLambda>(
                     return Some((LamStep::App2, app((**func).clone(), inner), path));
                 }
                 match func.as_lambda() {
-                    Some(Lambda::Abs { param, body }) => {
+                    Some(Lambda::Abs { param, body, .. }) => {
                         Some((LamStep::AppAbs, body.substitute(param, arg), vec![]))
                     }
                     _ => None,
@@ -169,7 +197,7 @@ pub fn step_lambda<T: HasLambda>(
             }
 
             Strategy::Name | Strategy::Normal => {
-                if let Some(Lambda::Abs { param, body }) = func.as_lambda() {
+                if let Some(Lambda::Abs { param, body, .. }) = func.as_lambda() {
                     return Some((LamStep::AppAbs, body.substitute(param, arg), vec![]));
                 }
                 if let Some(step) = sub(func) {
@@ -304,14 +332,14 @@ impl<T: fmt::Display> fmt::Display for LambdaEvalError<T> {
 
 /// `left_first` é a ordem em que a aplicação avalia função e argumento. O corpo
 /// instanciado não existe no texto: o culpado de um erro nele é a aplicação.
-pub fn eval_lambda<T, R, E>(
+pub fn eval_lambda<T, A, R, E>(
     term: &T,
-    node: &Lambda<T>,
+    node: &Lambda<T, A>,
     left_first: bool,
     sub: &mut dyn FnMut(&T) -> Result<Derivation<Eval<T, T>, R>, Located<E>>,
 ) -> Result<Derivation<Eval<T, T>, R>, Located<E>>
 where
-    T: HasLambda,
+    T: HasLambda<A>,
     R: Rule + From<LamEvalRule>,
     E: From<LambdaEvalError<T>>,
 {
@@ -336,7 +364,7 @@ where
             };
 
             let (param, body) = match func_derivation.conclusion.value.as_lambda() {
-                Some(Lambda::Abs { param, body }) => (param.clone(), body.clone()),
+                Some(Lambda::Abs { param, body, .. }) => (param.clone(), body.clone()),
                 _ => {
                     return Err(Located::at(
                         LambdaEvalError::NotAFunction {
@@ -364,6 +392,126 @@ where
 }
 
 // =============================================================================
+// Tipagem (λ simplesmente tipado, TAPL cap. 9)
+// =============================================================================
+
+/// O que o tipo da linguagem precisa ter para tipar funções: o construtor `→`.
+pub trait ArrowType: Annotation + fmt::Display {
+    fn arrow(from: Self, to: Self) -> Self;
+    fn as_arrow(&self) -> Option<(&Self, &Self)>;
+}
+
+crate::rules! {
+    pub enum LamTypingRule {
+        /// x:T ∈ Γ  ⟹  Γ ⊢ x : T
+        Var => "T-Var" { [r"x{:}T \in \Gamma"] => r"\Gamma \vdash x : T" },
+        /// Γ, x:T1 ⊢ t : T2  ⟹  Γ ⊢ λx:T1. t : T1 → T2
+        Abs => "T-Abs" {
+            [r"\Gamma,\, x{:}T_1 \vdash t_2 : T_2"]
+                => r"\Gamma \vdash \lambda x{:}T_1.\, t_2 : T_1 \to T_2"
+        },
+        /// Γ ⊢ t1 : T1 → T2,  Γ ⊢ t2 : T1  ⟹  Γ ⊢ t1 t2 : T2
+        App => "T-App" {
+            [r"\Gamma \vdash t_1 : T_{11} \to T_{12}", r"\Gamma \vdash t_2 : T_{11}"]
+                => r"\Gamma \vdash t_1\ t_2 : T_{12}"
+        },
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LambdaTypeError<Ty> {
+    UnboundVariable { name: String },
+    NotAFunction { found: Ty },
+    ArgumentMismatch { expected: Ty, found: Ty },
+}
+
+impl<Ty: fmt::Display> fmt::Display for LambdaTypeError<Ty> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnboundVariable { name } => write!(f, "unbound variable `{name}`"),
+            Self::NotAFunction { found } => {
+                write!(f, "cannot apply a term of type `{found}`; expected a function type")
+            }
+            Self::ArgumentMismatch { expected, found } => {
+                write!(f, "argument has type `{found}`, but the function expects `{expected}`")
+            }
+        }
+    }
+}
+
+impl<Ty: fmt::Debug + fmt::Display> std::error::Error for LambdaTypeError<Ty> {}
+
+/// `Γ ⊢ t : T` para um nó de `Lambda<_, Ty>`. `sub` tipa um subtermo num
+/// contexto dado (o corpo de uma abstração é tipado em `Γ, x:T1`).
+/// `left_first` é a ordem em que a aplicação examina função e argumento.
+pub fn type_lambda<T, Ty, R, E>(
+    term: &T,
+    ctx: &Context<Ty>,
+    node: &Lambda<T, Ty>,
+    left_first: bool,
+    sub: &mut dyn FnMut(&Context<Ty>, &T) -> Result<TypingDer<T, Ty, R>, Located<E>>,
+) -> Result<TypingDer<T, Ty, R>, Located<E>>
+where
+    T: HasLambda<Ty>,
+    Ty: ArrowType,
+    R: Rule + From<LamTypingRule>,
+    E: From<LambdaTypeError<Ty>>,
+{
+    let judgement = |ty| Typed::new(ctx.clone(), term.clone(), ty);
+    match node {
+        Lambda::Var(name) => {
+            let ty = ctx.lookup(name).cloned().ok_or_else(|| {
+                Located::at(LambdaTypeError::UnboundVariable { name: name.clone() }.into(), vec![])
+            })?;
+            Ok(Derivation::axiom(judgement(ty), LamTypingRule::Var.into()))
+        }
+
+        Lambda::Abs { param, ann, body } => {
+            let inner = ctx.extend(param.clone(), ann.clone());
+            let body = sub(&inner, body).map_err(|e| e.under(0))?;
+            let ty = Ty::arrow(ann.clone(), body.conclusion.ty.clone());
+            Ok(Derivation::node(judgement(ty), LamTypingRule::Abs.into(), vec![body]))
+        }
+
+        Lambda::App { func, arg } => {
+            let (func_derivation, arg_derivation) = if left_first {
+                let f = sub(ctx, func).map_err(|e| e.under(0))?;
+                (f, sub(ctx, arg).map_err(|e| e.under(1))?)
+            } else {
+                let a = sub(ctx, arg).map_err(|e| e.under(1))?;
+                (sub(ctx, func).map_err(|e| e.under(0))?, a)
+            };
+
+            let (from, to) = match func_derivation.conclusion.ty.as_arrow() {
+                Some((from, to)) => (from.clone(), to.clone()),
+                None => {
+                    return Err(Located::at(
+                        LambdaTypeError::NotAFunction { found: func_derivation.conclusion.ty.clone() }
+                            .into(),
+                        vec![0],
+                    ))
+                }
+            };
+            if from != arg_derivation.conclusion.ty {
+                return Err(Located::at(
+                    LambdaTypeError::ArgumentMismatch {
+                        expected: from,
+                        found: arg_derivation.conclusion.ty.clone(),
+                    }
+                    .into(),
+                    vec![1],
+                ));
+            }
+            Ok(Derivation::node(
+                judgement(to),
+                LamTypingRule::App.into(),
+                vec![func_derivation, arg_derivation],
+            ))
+        }
+    }
+}
+
+// =============================================================================
 // Compilação, impressão, AST
 // =============================================================================
 
@@ -384,8 +532,8 @@ impl std::error::Error for LambdaCompileError {}
 
 /// `names` é a pilha de nomes ligados (índices de De Bruijn na máquina). `sub`
 /// compila um subtermo sob os mesmos `names`.
-pub fn compile_lambda<T, E>(
-    node: &Lambda<T>,
+pub fn compile_lambda<T, A, E>(
+    node: &Lambda<T, A>,
     left_first: bool,
     names: &mut Vec<String>,
     sub: &mut dyn FnMut(&T, &mut Vec<String>, &mut Vec<Instr>) -> Result<(), Located<E>>,
@@ -401,7 +549,7 @@ where
             })?;
             out.push(Instr::Access(names.len() - 1 - position));
         }
-        Lambda::Abs { param, body } => {
+        Lambda::Abs { param, body, .. } => {
             let mut inner = Vec::new();
             names.push(param.clone());
             let result = sub(body, names, &mut inner);
@@ -433,14 +581,17 @@ where
 
 /// Um argumento só dispensa parênteses se for átomo (`FamilyTerm::is_atom`):
 /// uma linguagem que contenha `Lambda` decide o que conta.
-pub fn fmt_lambda<T: HasLambda>(node: &Lambda<T>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+pub fn fmt_lambda<T: HasLambda<A>, A: Annotation>(
+    node: &Lambda<T, A>,
+    f: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
     match node {
         Lambda::Var(x) => write!(f, "{x}"),
-        Lambda::Abs { param, body } => write!(f, "λ{param}. {body}"),
+        Lambda::Abs { param, ann, body } => write!(f, "λ{param}{}. {body}", ann.plain()),
         Lambda::App { func, arg } => {
             // só uma abstração à esquerda precisa de parênteses (ela se
             // estende o mais à direita possível)
-            if is_abs(&**func) {
+            if is_abs(&**func) || func.is_open() {
                 write!(f, "({func})")?;
             } else {
                 write!(f, "{func}")?;
@@ -455,13 +606,15 @@ pub fn fmt_lambda<T: HasLambda>(node: &Lambda<T>, f: &mut fmt::Formatter<'_>) ->
     }
 }
 
-pub fn latex_lambda<T: HasLambda>(node: &Lambda<T>) -> String {
+pub fn latex_lambda<T: HasLambda<A>, A: Annotation>(node: &Lambda<T, A>) -> String {
     use crate::backbone::ToLatex;
     match node {
         Lambda::Var(x) => ident(x),
-        Lambda::Abs { param, body } => format!(r"\lambda {}.\, {}", ident(param), body.to_latex()),
+        Lambda::Abs { param, ann, body } => {
+            format!(r"\lambda {}{}.\, {}", ident(param), ann.latex(), body.to_latex())
+        }
         Lambda::App { func, arg } => {
-            let func_tex = if is_abs(&**func) {
+            let func_tex = if is_abs(&**func) || func.is_open() {
                 format!("({})", func.to_latex())
             } else {
                 func.to_latex()
@@ -476,10 +629,12 @@ pub fn latex_lambda<T: HasLambda>(node: &Lambda<T>) -> String {
     }
 }
 
-pub fn outline_lambda<T>(node: &Lambda<T>, sub: &dyn Fn(&T) -> Outline) -> Outline {
+pub fn outline_lambda<T, A: Annotation>(node: &Lambda<T, A>, sub: &dyn Fn(&T) -> Outline) -> Outline {
     match node {
         Lambda::Var(name) => Outline::leaf(name.clone()),
-        Lambda::Abs { param, body } => Outline::new(format!("λ{param}"), vec![sub(body)]),
+        Lambda::Abs { param, ann, body } => {
+            Outline::new(format!("λ{param}{}", ann.plain()), vec![sub(body)])
+        }
         Lambda::App { func, arg } => Outline::new("app", vec![sub(func), sub(arg)]),
     }
 }
@@ -692,7 +847,7 @@ mod tests {
             Self::Lam(Lambda::Var(name))
         }
         fn abs(param: String, body: Self, _: Span) -> Self {
-            Self::Lam(Lambda::Abs { param, body: Box::new(body) })
+            Self::Lam(Lambda::Abs { param, ann: (), body: Box::new(body) })
         }
         fn app(func: Self, arg: Self) -> Self {
             Self::Lam(Lambda::App { func: Box::new(func), arg: Box::new(arg) })

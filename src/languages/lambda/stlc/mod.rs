@@ -87,6 +87,8 @@ mod laws {
     use super::*;
     use crate::backbone::runtime::language::law_violations;
     use crate::backbone::semantics::Typing;
+    use crate::features::bools::Bools;
+    use crate::features::lambda::Lambda;
 
     #[test]
     fn the_examples_all_parse() {
@@ -119,8 +121,8 @@ mod laws {
                 continue;
             }
             match StlcTyping::type_of(&term).unwrap() {
-                Type::Bool => assert!(matches!(term, Term::True | Term::False), "{source}"),
-                Type::Arrow(..) => assert!(matches!(term, Term::Lambda { .. }), "{source}"),
+                Type::Bool => assert!(matches!(term, Term::Bool(Bools::True | Bools::False)), "{source}"),
+                Type::Arrow(..) => assert!(matches!(term, Term::Lam(Lambda::Abs { .. })), "{source}"),
                 Type::Base(_) => panic!("{source}: um valor fechado de tipo base abstrato"),
             }
         }

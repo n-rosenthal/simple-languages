@@ -10,6 +10,12 @@ pub trait FamilyTerm: Clone + PartialEq + Display + ToLatex {
 
     /// Cabe como operando de um operador prefixo sem parênteses?
     fn is_atom(&self) -> bool;
+
+    /// O termo se estende o mais à direita possível (`λx. t`, `if … else t`)?
+    /// Então precisa de parênteses à esquerda de uma aplicação.
+    fn is_open(&self) -> bool {
+        false
+    }
 }
 
 /// O que o parser faz com `( ... )`: um termo não guarda os parênteses; uma

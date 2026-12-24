@@ -14,6 +14,7 @@ use std::fmt;
 
 use crate::backbone::machine::{code, Instr, Prim};
 use crate::backbone::render::outline::{Located, Outline};
+use crate::backbone::syntax::context::Context;
 use crate::backbone::semantics::{Derivation, Eval, Order, Path, Rule, Typed};
 use crate::backbone::syntax::frontend::{parse_binary, Level, ParseError, TokenStream};
 use crate::backbone::syntax::source::Span;
@@ -446,28 +447,30 @@ where
 
 // --- tipagem -----------------------------------------------------------------
 
-pub fn type_ops<T, Ty, R>(
+pub fn type_ops<T, Ty, R, E>(
     term: &T,
+    ctx: &Context<Ty>,
     node: &Operators<T>,
     order: OrderOf,
-    sub: &mut dyn FnMut(&T) -> Result<TypingDer<T, Ty, R>, Located<TypeError<Ty>>>,
-) -> Result<TypingDer<T, Ty, R>, Located<TypeError<Ty>>>
+    sub: &mut dyn FnMut(&T) -> Result<TypingDer<T, Ty, R>, Located<E>>,
+) -> Result<TypingDer<T, Ty, R>, Located<E>>
 where
     T: HasOperators,
     Ty: NatType,
     R: Rule + From<OpTypingRule>,
+    E: From<TypeError<Ty>>,
 {
-    let closed = |ty| Typed::closed(term.clone(), ty);
+    let closed = |ty| Typed::new(ctx.clone(), term.clone(), ty);
     match node {
         Operators::Not(t) => {
             let inner = sub(t).map_err(|e| e.under(0))?;
             if !Ty::fits(&inner.conclusion.ty, &Ty::bool()) {
                 return Err(Located::at(
-                    TypeError::OperandMismatch {
+TypeError::OperandMismatch {
                         operator: "not",
                         expected: Ty::bool(),
                         found: inner.conclusion.ty,
-                    },
+                    }.into(),
                     vec![0],
                 ));
             }
@@ -482,11 +485,11 @@ where
                 let derivation = sub(children[i]).map_err(|e| e.under(i))?;
                 if !Ty::fits(&derivation.conclusion.ty, &operand) {
                     return Err(Located::at(
-                        TypeError::OperandMismatch {
+TypeError::OperandMismatch {
                             operator: op.symbol(),
                             expected: operand,
                             found: derivation.conclusion.ty,
-                        },
+                        }.into(),
                         vec![i],
                     ));
                 }
@@ -982,9 +985,9 @@ mod tests {
         fn locate(t: &OpTerm) -> Result<Der, Located<TypeError<Ty>>> {
             let mut sub = |s: &OpTerm| Self::locate(s);
             match t {
-                OpTerm::Bool(n) => type_bools(t, n, Order::LeftToRight, &mut sub),
-                OpTerm::Nat(n) => type_nats(t, n, &mut sub),
-                OpTerm::Op(n) => type_ops(t, n, left_to_right, &mut sub),
+                OpTerm::Bool(n) => type_bools(t, &Context::empty(), n, Order::LeftToRight, &mut sub),
+                OpTerm::Nat(n) => type_nats(t, &Context::empty(), n, &mut sub),
+                OpTerm::Op(n) => type_ops(t, &Context::empty(), n, left_to_right, &mut sub),
             }
         }
     }

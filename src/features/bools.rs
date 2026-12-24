@@ -9,6 +9,7 @@ use std::fmt;
 use crate::backbone::machine::{code, Instr};
 use crate::backbone::render::latex::ToLatex;
 use crate::backbone::render::outline::{Located, Outline};
+use crate::backbone::syntax::context::Context;
 use crate::backbone::semantics::{Derivation, Eval, Order, Path, Rule, Typed};
 use crate::backbone::syntax::frontend::{ParseError, TokenStream};
 use crate::backbone::syntax::source::Span;
@@ -169,18 +170,20 @@ where
 // =============================================================================
 
 /// `order` é a ordem em que os três filhos do `if` são examinados.
-pub fn type_bools<T, Ty, R>(
+pub fn type_bools<T, Ty, R, E>(
     term: &T,
+    ctx: &Context<Ty>,
     node: &Bools<T>,
     order: Order,
-    sub: &mut dyn FnMut(&T) -> Result<TypingDer<T, Ty, R>, Located<TypeError<Ty>>>,
-) -> Result<TypingDer<T, Ty, R>, Located<TypeError<Ty>>>
+    sub: &mut dyn FnMut(&T) -> Result<TypingDer<T, Ty, R>, Located<E>>,
+) -> Result<TypingDer<T, Ty, R>, Located<E>>
 where
     T: HasBools,
     Ty: BoolType,
     R: Rule + From<BoolTypingRule>,
+    E: From<TypeError<Ty>>,
 {
-    let closed = |ty| Typed::closed(term.clone(), ty);
+    let closed = |ty| Typed::new(ctx.clone(), term.clone(), ty);
     match node {
         Bools::True => Ok(Derivation::axiom(closed(Ty::bool()), BoolTypingRule::True.into())),
         Bools::False => Ok(Derivation::axiom(closed(Ty::bool()), BoolTypingRule::False.into())),
@@ -192,7 +195,7 @@ where
                 let derivation = sub(children[i]).map_err(|e| e.under(i))?;
                 if i == 0 && !Ty::fits(&derivation.conclusion.ty, &Ty::bool()) {
                     return Err(Located::at(
-                        TypeError::InvalidCondition { found: derivation.conclusion.ty },
+TypeError::InvalidCondition { found: derivation.conclusion.ty }.into(),
                         vec![0],
                     ));
                 }
@@ -205,10 +208,10 @@ where
 
             if then_branch.conclusion.ty != else_branch.conclusion.ty {
                 return Err(Located::at(
-                    TypeError::BranchTypeMismatch {
+TypeError::BranchTypeMismatch {
                         then_type: then_branch.conclusion.ty,
                         else_type: else_branch.conclusion.ty,
-                    },
+                    }.into(),
                     vec![2],
                 ));
             }
@@ -232,17 +235,38 @@ pub fn compile_bools<T>(
     sub: &mut dyn FnMut(&T, &mut Vec<Instr>),
     out: &mut Vec<Instr>,
 ) {
+    let result = try_compile_bools::<T, std::convert::Infallible>(
+        node,
+        &mut |term, out| {
+            sub(term, out);
+            Ok(())
+        },
+        out,
+    );
+    if let Err(never) = result {
+        match never.error {}
+    }
+}
+
+/// `compile_bools` para uma linguagem em que compilar um subtermo pode falhar
+/// (uma variável livre, por exemplo): o erro do filho `i` sobe com `.under(i)`.
+pub fn try_compile_bools<T, E>(
+    node: &Bools<T>,
+    sub: &mut dyn FnMut(&T, &mut Vec<Instr>) -> Result<(), Located<E>>,
+    out: &mut Vec<Instr>,
+) -> Result<(), Located<E>> {
     match node {
         Bools::True => out.push(Instr::Bool(true)),
         Bools::False => out.push(Instr::Bool(false)),
         Bools::If(condition, then_branch, else_branch) => {
-            sub(condition, out);
+            sub(condition, out).map_err(|e| e.under(0))?;
             let (mut then_code, mut else_code) = (Vec::new(), Vec::new());
-            sub(then_branch, &mut then_code);
-            sub(else_branch, &mut else_code);
+            sub(then_branch, &mut then_code).map_err(|e| e.under(1))?;
+            sub(else_branch, &mut else_code).map_err(|e| e.under(2))?;
             out.push(Instr::Branch(code(then_code), code(else_code)));
         }
     }
+    Ok(())
 }
 
 pub fn fmt_bools<T: FamilyTerm>(node: &Bools<T>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -471,7 +495,7 @@ mod tests {
     impl Typ {
         fn locate(t: &BoolTerm) -> Result<TypingDer<BoolTerm, Ty, BoolTypingRule>, Located<TypeError<Ty>>> {
             let BoolTerm::Bool(n) = t;
-            type_bools(t, n, Order::LeftToRight, &mut |s| Self::locate(s))
+            type_bools(t, &Context::empty(), n, Order::LeftToRight, &mut |s| Self::locate(s))
         }
     }
     impl Typing for Typ {

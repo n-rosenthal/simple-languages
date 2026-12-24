@@ -1,10 +1,21 @@
+//! Termos de `stlc` (TAPL, caps. 9 e 10): `Bools` + `Lambda` anotado com tipos.
+
 use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::backbone::render::outline::Outline;
-
 use crate::backbone::semantics::substitution::NamedSubstitutionTerm;
 use crate::backbone::syntax::binders::{Binder, Syntax};
+use crate::backbone::ToLatex;
+use crate::features::bools::{
+    children_bools, fmt_bools, latex_bools, outline_bools, rebuild_bools, same_node_bools,
+    Bools, HasBools,
+};
+use crate::features::lambda::{
+    as_var_lambda, binder_lambda, children_lambda, fmt_lambda, latex_lambda, outline_lambda,
+    rebuild_lambda, same_node_lambda, HasLambda, Lambda,
+};
+use crate::features::term::FamilyTerm;
 
 use super::types::Type;
 
@@ -16,54 +27,86 @@ pub enum Construct {
     App,
 }
 
+/// `t ::= x | λx:T. t | t t | true | false | if t then t else t`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Term {
-    /// `x`
-    Var(String),
-    /// `true`
-    True,
-    /// `false`
-    False,
-    /// `if c then t else e`
-    If { condition: Box<Term>, then_branch: Box<Term>, else_branch: Box<Term> },
-    /// `λx:T. body`
-    Lambda { param: String, ty: Type, body: Box<Term> },
-    /// `f x`
-    App { func: Box<Term>, arg: Box<Term> },
+    Bool(Bools<Term>),
+    Lam(Lambda<Term, Type>),
+}
+
+impl HasBools for Term {
+    fn from_bools(node: Bools<Self>) -> Self {
+        Self::Bool(node)
+    }
+    fn as_bools(&self) -> Option<&Bools<Self>> {
+        match self {
+            Self::Bool(node) => Some(node),
+            _ => None,
+        }
+    }
+}
+
+impl HasLambda<Type> for Term {
+    fn from_lambda(node: Lambda<Self, Type>) -> Self {
+        Self::Lam(node)
+    }
+    fn as_lambda(&self) -> Option<&Lambda<Self, Type>> {
+        match self {
+            Self::Lam(node) => Some(node),
+            _ => None,
+        }
+    }
+}
+
+impl FamilyTerm for Term {
+    /// Valores: `true`, `false` e as abstrações (TAPL, cap. 9).
+    fn is_value(&self) -> bool {
+        matches!(
+            self,
+            Term::Bool(Bools::True | Bools::False) | Term::Lam(Lambda::Abs { .. })
+        )
+    }
+
+    /// Átomos não precisam de parênteses como argumento de uma aplicação.
+    fn is_atom(&self) -> bool {
+        matches!(self, Term::Lam(Lambda::Var(_)) | Term::Bool(Bools::True | Bools::False))
+    }
+
+    /// Uma abstração ou um `if` à esquerda de uma aplicação precisam de
+    /// parênteses (os dois se estendem o mais à direita possível).
+    fn is_open(&self) -> bool {
+        matches!(self, Term::Lam(Lambda::Abs { .. }) | Term::Bool(Bools::If(..)))
+    }
 }
 
 impl Term {
     pub fn variable(name: impl Into<String>) -> Self {
-        Self::Var(name.into())
+        Self::Lam(Lambda::Var(name.into()))
     }
 
     pub fn boolean(value: bool) -> Self {
-        if value {
-            Self::True
-        } else {
-            Self::False
-        }
+        Self::Bool(if value { Bools::True } else { Bools::False })
     }
 
     pub fn if_then_else(condition: Term, then_branch: Term, else_branch: Term) -> Self {
-        Self::If {
-            condition: Box::new(condition),
-            then_branch: Box::new(then_branch),
-            else_branch: Box::new(else_branch),
-        }
+        Self::Bool(Bools::If(
+            Box::new(condition),
+            Box::new(then_branch),
+            Box::new(else_branch),
+        ))
     }
 
     pub fn lambda(param: impl Into<String>, ty: Type, body: Term) -> Self {
-        Self::Lambda { param: param.into(), ty, body: Box::new(body) }
+        Self::Lam(Lambda::Abs { param: param.into(), ann: ty, body: Box::new(body) })
     }
 
     pub fn app(func: Term, arg: Term) -> Self {
-        Self::App { func: Box::new(func), arg: Box::new(arg) }
+        Self::Lam(Lambda::App { func: Box::new(func), arg: Box::new(arg) })
     }
 
     /// Valores: `true`, `false` e as abstrações (TAPL, cap. 9).
     pub fn is_value(&self) -> bool {
-        matches!(self, Term::True | Term::False | Term::Lambda { .. })
+        FamilyTerm::is_value(self)
     }
 
     /// Variáveis livres (ver [`Syntax::free_vars`]).
@@ -80,58 +123,53 @@ impl Term {
     pub fn alpha_eq(&self, other: &Term) -> bool {
         Syntax::alpha_eq(self, other)
     }
+
+    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
+    pub fn outline(&self) -> Outline {
+        match self {
+            Term::Bool(node) => outline_bools(node, &|t: &Term| t.outline()),
+            Term::Lam(node) => outline_lambda(node, &|t: &Term| t.outline()),
+        }
+    }
 }
 
 impl Syntax for Term {
     fn as_var(&self) -> Option<&str> {
         match self {
-            Term::Var(x) => Some(x),
-            _ => None,
+            Term::Lam(node) => as_var_lambda(node),
+            Term::Bool(_) => None,
         }
     }
 
     fn var(name: String) -> Self {
-        Term::Var(name)
+        Term::variable(name)
     }
 
     fn children(&self) -> Vec<&Term> {
         match self {
-            Term::Var(_) | Term::True | Term::False => vec![],
-            Term::If { condition, then_branch, else_branch } => {
-                vec![condition, then_branch, else_branch]
-            }
-            Term::Lambda { body, .. } => vec![body],
-            Term::App { func, arg } => vec![func, arg],
+            Term::Bool(node) => children_bools(node),
+            Term::Lam(node) => children_lambda(node),
         }
     }
 
     fn binder(&self) -> Option<Binder<'_>> {
         match self {
-            Term::Lambda { param, .. } => Some(Binder { name: param, scope: &[0] }),
-            _ => None,
+            Term::Lam(node) => binder_lambda(node),
+            Term::Bool(_) => None,
         }
     }
 
     fn rebuild(&self, binder: Option<String>, children: Vec<Term>) -> Term {
-        let mut kids = children.into_iter();
-        let mut next = |what: &str| kids.next().unwrap_or_else(|| panic!("missing child: {what}"));
         match self {
-            Term::Var(_) | Term::True | Term::False => self.clone(),
-            Term::If { .. } => {
-                Term::if_then_else(next("condition"), next("then branch"), next("else branch"))
-            }
-            Term::Lambda { param, ty, .. } => {
-                Term::lambda(binder.unwrap_or_else(|| param.clone()), ty.clone(), next("body"))
-            }
-            Term::App { .. } => Term::app(next("function"), next("argument")),
+            Term::Bool(node) => rebuild_bools(node, children),
+            Term::Lam(node) => rebuild_lambda(node, binder, children),
         }
     }
 
     fn same_node(&self, other: &Term) -> bool {
         match (self, other) {
-            (Term::True, Term::True) | (Term::False, Term::False) => true,
-            (Term::If { .. }, Term::If { .. }) | (Term::App { .. }, Term::App { .. }) => true,
-            (Term::Lambda { ty: t, .. }, Term::Lambda { ty: u, .. }) => t == u,
+            (Term::Bool(a), Term::Bool(b)) => same_node_bools(a, b),
+            (Term::Lam(a), Term::Lam(b)) => same_node_lambda(a, b),
             _ => false,
         }
     }
@@ -143,36 +181,20 @@ impl NamedSubstitutionTerm for Term {
     }
 }
 
-/// Átomos não precisam de parênteses como argumento de uma aplicação.
-fn is_atom(term: &Term) -> bool {
-    matches!(term, Term::Var(_) | Term::True | Term::False)
-}
-
 impl fmt::Display for Term {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Var(x) => write!(f, "{x}"),
-            Self::True => write!(f, "true"),
-            Self::False => write!(f, "false"),
-            Self::If { condition, then_branch, else_branch } => {
-                write!(f, "if {condition} then {then_branch} else {else_branch}")
-            }
-            Self::Lambda { param, ty, body } => write!(f, "λ{param}:{ty}. {body}"),
-            Self::App { func, arg } => {
-                // Aplicação é associativa à esquerda: só uma abstração ou um
-                // `if` à esquerda precisam de parênteses (os dois se estendem
-                // o mais à direita possível).
-                match **func {
-                    Term::Lambda { .. } | Term::If { .. } => write!(f, "({func})")?,
-                    _ => write!(f, "{func}")?,
-                }
-                write!(f, " ")?;
-                if is_atom(arg) {
-                    write!(f, "{arg}")
-                } else {
-                    write!(f, "({arg})")
-                }
-            }
+            Term::Bool(node) => fmt_bools(node, f),
+            Term::Lam(node) => fmt_lambda(node, f),
+        }
+    }
+}
+
+impl ToLatex for Term {
+    fn to_latex(&self) -> String {
+        match self {
+            Term::Bool(node) => latex_bools(node),
+            Term::Lam(node) => latex_lambda(node),
         }
     }
 }
@@ -242,24 +264,5 @@ mod tests {
         assert!(!parse("λx:A. z").alpha_eq(&parse("λx:A. w"))); // livres diferentes
         assert!(parse("λx:Bool. if x then x else false").alpha_eq(&parse("λy:Bool. if y then y else false")));
         assert!(!parse("true").alpha_eq(&parse("false")));
-    }
-}
-
-impl Term {
-    /// O AST, com os filhos na ordem do texto (ver `common::outline`).
-    pub fn outline(&self) -> Outline {
-        match self {
-            Term::Var(name) => Outline::leaf(name.clone()),
-            Term::True => Outline::leaf("true"),
-            Term::False => Outline::leaf("false"),
-            Term::If { condition, then_branch, else_branch } => Outline::new(
-                "if",
-                vec![condition.outline(), then_branch.outline(), else_branch.outline()],
-            ),
-            Term::Lambda { param, ty, body } => {
-                Outline::new(format!("λ{param}:{ty}"), vec![body.outline()])
-            }
-            Term::App { func, arg } => Outline::new("app", vec![func.outline(), arg.outline()]),
-        }
     }
 }

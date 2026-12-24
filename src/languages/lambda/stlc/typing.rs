@@ -3,7 +3,10 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::backbone::semantics::{Derivation, Typed, Typing, TypingDerivation};
+use crate::backbone::semantics::{Order, Typing, TypingDerivation};
+use crate::features::bools::{type_bools, BoolTypingRule};
+use crate::features::core::TypeError as CoreTypeError;
+use crate::features::lambda::{type_lambda, LamTypingRule, LambdaTypeError};
 use crate::backbone::render::outline::Located;
 use crate::backbone::Context;
 
@@ -80,6 +83,53 @@ pub struct StlcTypingBy<O = LeftToRight>(PhantomData<fn() -> O>);
 pub type StlcTyping = StlcTypingBy<LeftToRight>;
 pub type StlcTypingRtl = StlcTypingBy<RightToLeft>;
 
+impl From<BoolTypingRule> for TypingRule {
+    fn from(rule: BoolTypingRule) -> Self {
+        match rule {
+            BoolTypingRule::True => Self::True,
+            BoolTypingRule::False => Self::False,
+            BoolTypingRule::If => Self::If,
+        }
+    }
+}
+
+impl From<LamTypingRule> for TypingRule {
+    fn from(rule: LamTypingRule) -> Self {
+        match rule {
+            LamTypingRule::Var => Self::Var,
+            LamTypingRule::Abs => Self::Abs,
+            LamTypingRule::App => Self::App,
+        }
+    }
+}
+
+impl From<CoreTypeError<Type>> for TypeError {
+    fn from(error: CoreTypeError<Type>) -> Self {
+        match error {
+            CoreTypeError::InvalidCondition { found } => Self::InvalidCondition { found },
+            CoreTypeError::BranchTypeMismatch { then_type, else_type } => {
+                Self::BranchTypeMismatch { then_type, else_type }
+            }
+            // `stlc` não tem `Nat` nem operadores: o fragmento `Bools` nunca os produz.
+            CoreTypeError::ExpectedNat { .. } | CoreTypeError::OperandMismatch { .. } => {
+                unreachable!("stlc has no Nat or operators")
+            }
+        }
+    }
+}
+
+impl From<LambdaTypeError<Type>> for TypeError {
+    fn from(error: LambdaTypeError<Type>) -> Self {
+        match error {
+            LambdaTypeError::UnboundVariable { name } => Self::UnboundVariable { name },
+            LambdaTypeError::NotAFunction { found } => Self::NotAFunction { found },
+            LambdaTypeError::ArgumentMismatch { expected, found } => {
+                Self::ArgumentMismatch { expected, found }
+            }
+        }
+    }
+}
+
 impl<O: OrderPolicy<Construct>> StlcTypingBy<O> {
     /// Deriva `Γ ⊢ t : T` para um Γ qualquer. O contexto é persistente:
     /// estender Γ não altera o contexto do chamador, então não há nada
@@ -96,112 +146,17 @@ impl<O: OrderPolicy<Construct>> StlcTypingBy<O> {
         ctx: &Context<Type>,
         term: &Term,
     ) -> Result<TypingDerivation<Self>, Located<TypeError>> {
+        let mut sub = |inner: &Context<Type>, child: &Term| Self::locate_in(inner, child);
         match term {
-            // T-True / T-False
-            Term::True => Ok(Derivation::axiom(
-                Typed::new(ctx.clone(), term.clone(), Type::Bool),
-                TypingRule::True,
-            )),
-            Term::False => Ok(Derivation::axiom(
-                Typed::new(ctx.clone(), term.clone(), Type::Bool),
-                TypingRule::False,
-            )),
-
-            // T-If
-            Term::If { condition, then_branch, else_branch } => {
-                let condition = Self::locate_in(ctx, condition).map_err(|e| e.under(0))?;
-                if condition.conclusion.ty != Type::Bool {
-                    return Err(Located::at(
-                        TypeError::InvalidCondition { found: condition.conclusion.ty },
-                        vec![0],
-                    ));
-                }
-
-                let then_branch = Self::locate_in(ctx, then_branch).map_err(|e| e.under(1))?;
-                let else_branch = Self::locate_in(ctx, else_branch).map_err(|e| e.under(2))?;
-                if then_branch.conclusion.ty != else_branch.conclusion.ty {
-                    return Err(Located::at(
-                        TypeError::BranchTypeMismatch {
-                            then_type: then_branch.conclusion.ty,
-                            else_type: else_branch.conclusion.ty,
-                        },
-                        vec![2],
-                    ));
-                }
-
-                let ty = then_branch.conclusion.ty.clone();
-                Ok(Derivation::node(
-                    Typed::new(ctx.clone(), term.clone(), ty),
-                    TypingRule::If,
-                    vec![condition, then_branch, else_branch],
-                ))
-            }
-
-            // T-Var
-            Term::Var(name) => {
-                let ty = ctx
-                    .lookup(name)
-                    .cloned()
-                    .ok_or_else(|| {
-                        Located::at(TypeError::UnboundVariable { name: name.clone() }, vec![])
-                    })?;
-
-                Ok(Derivation::axiom(
-                    Typed::new(ctx.clone(), term.clone(), ty),
-                    TypingRule::Var,
-                ))
-            }
-
-            // T-Abs
-            Term::Lambda { param, ty, body } => {
-                let inner = ctx.extend(param.clone(), ty.clone());
-                let body_derivation = Self::locate_in(&inner, body).map_err(|e| e.under(0))?;
-                let result = Type::arrow(ty.clone(), body_derivation.conclusion.ty.clone());
-
-                Ok(Derivation::node(
-                    Typed::new(ctx.clone(), term.clone(), result),
-                    TypingRule::Abs,
-                    vec![body_derivation],
-                ))
-            }
-
-            // T-App
-            Term::App { func, arg } => {
-                let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
-                    let f = Self::locate_in(ctx, func).map_err(|e| e.under(0))?;
-                    let a = Self::locate_in(ctx, arg).map_err(|e| e.under(1))?;
-                    (f, a)
-                } else {
-                    let a = Self::locate_in(ctx, arg).map_err(|e| e.under(1))?;
-                    let f = Self::locate_in(ctx, func).map_err(|e| e.under(0))?;
-                    (f, a)
-                };
-
-                let (from, to) = match &func_derivation.conclusion.ty {
-                    Type::Arrow(from, to) => ((**from).clone(), (**to).clone()),
-                    found => {
-                        return Err(Located::at(
-                            TypeError::NotAFunction { found: found.clone() },
-                            vec![0],
-                        ))
-                    }
-                };
-
-                if from != arg_derivation.conclusion.ty {
-                    return Err(Located::at(
-                        TypeError::ArgumentMismatch {
-                            expected: from,
-                            found: arg_derivation.conclusion.ty.clone(),
-                        },
-                        vec![1],
-                    ));
-                }
-
-                Ok(Derivation::node(
-                    Typed::new(ctx.clone(), term.clone(), to),
-                    TypingRule::App,
-                    vec![func_derivation, arg_derivation],
-                ))
+            Term::Bool(node) => type_bools(
+                term,
+                ctx,
+                node,
+                Order::LeftToRight,
+                &mut |child: &Term| Self::locate_in(ctx, child),
+            ),
+            Term::Lam(node) => {
+                type_lambda(term, ctx, node, O::order(&Construct::App).left_first(), &mut sub)
             }
         }
     }

@@ -198,18 +198,3 @@ impl<E> Located<E> {
         self
     }
 }
-
-/// `under!(expr, i)`: o valor de `expr` (um `Result<_, Located<_>>`) ou, se
-/// falhou, retorna o erro com o índice `i` acrescentado ao caminho. Equivale a
-/// `expr.map_err(|e| e.under(i))?`, mas sem copiar o `Result` inteiro (em
-/// recursões profundas, como a do big-step, isso pesa na pilha).
-macro_rules! under {
-    ($result:expr, $index:expr) => {
-        match $result {
-            Ok(value) => value,
-            Err(error) => return Err(error.under($index)),
-        }
-    };
-}
-
-pub(crate) use under;

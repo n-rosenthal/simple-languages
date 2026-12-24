@@ -1,5 +1,9 @@
 use std::fmt;
 
+use crate::backbone::ToLatex;
+use crate::features::lambda::{Annotation, ArrowType};
+use crate::features::types::BoolType;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
     /// O tipo dos booleanos, `Bool`.
@@ -38,6 +42,46 @@ impl fmt::Display for Type {
                 _ => write!(f, "{from}->{to}"),
             },
         }
+    }
+}
+
+impl ToLatex for Type {
+    fn to_latex(&self) -> String {
+        match self {
+            Type::Bool => r"\mathsf{Bool}".to_string(),
+            Type::Base(name) => format!(r"\mathsf{{{name}}}"),
+            Type::Arrow(from, to) => match **from {
+                Type::Arrow(..) => format!(r"({}) \to {}", from.to_latex(), to.to_latex()),
+                _ => format!(r"{} \to {}", from.to_latex(), to.to_latex()),
+            },
+        }
+    }
+}
+
+impl Annotation for Type {
+    fn plain(&self) -> String {
+        format!(":{self}")
+    }
+    fn latex(&self) -> String {
+        format!("{{:}}{}", self.to_latex())
+    }
+}
+
+impl ArrowType for Type {
+    fn arrow(from: Self, to: Self) -> Self {
+        Type::arrow(from, to)
+    }
+    fn as_arrow(&self) -> Option<(&Self, &Self)> {
+        match self {
+            Type::Arrow(from, to) => Some((from, to)),
+            _ => None,
+        }
+    }
+}
+
+impl BoolType for Type {
+    fn bool() -> Self {
+        Type::Bool
     }
 }
 

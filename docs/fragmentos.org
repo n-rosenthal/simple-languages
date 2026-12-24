@@ -166,3 +166,22 @@ Pendência: erros com caminho. =eval_lambda= devolve =Located<E>= e
 =eval_bools= devolve =E=; a linguagem precisa de =From<EvalError<T>>= também para
 =Located<E>=. Quando o =stlc= (que localiza erros de avaliação) entrar nos
 fragmentos, =eval_bools=, =eval_nats= e =eval_ops= devem aceitar =Located<E>=.
+
+* stlc nos fragmentos
+
+=stlc= é =Bools= + =Lambda<T, Type>=: =Term { Bool(Bools<Term>), Lam(Lambda<Term, Type>) }=.
+- *Anotação:* =Lambda<T, A = ()>= guarda =A= em cada =Abs=. =()= é o λ sem tipos;
+  =Type= é o λ tipado. O trait =Annotation= diz como imprimir (=:T=) e como
+  escrever em LaTeX (={:}T=); =same_node_lambda= compara as anotações, então
+  =λx:A. x= e =λx:B. x= não são α-equivalentes.
+- *Tipagem:* =type_bools=, =type_nats=, =type_ops= e =type_lambda= recebem o
+  contexto Γ e têm erro genérico =E: From<TypeError<Ty>>=. =type_lambda= pede
+  =Ty: ArrowType= e tipa o corpo de uma abstração em =Γ, x:T1= através de um
+  =sub= que recebe o contexto. O erro próprio do =stlc= (=TypeError=) converte
+  dos erros dos fragmentos.
+- *Regras:* o =stlc= mantém seus enums de regra (com Γ no LaTeX) e converte com
+  =From<BoolStepRule>=, =From<ByValueRule>= etc.; a saída não mudou (golden).
+- *Compilação:* =try_compile_bools= deixa o compilar de um filho falhar (variável
+  livre) com o caminho certo; =compile_bools= continua infalível para a aritmética.
+- *=is_open=:* =FamilyTerm::is_open= diz se o termo se estende o mais à direita
+  possível (=λ=, =if=); =fmt_lambda= o parentetiza à esquerda de uma aplicação.

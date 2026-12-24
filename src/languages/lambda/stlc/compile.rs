@@ -14,10 +14,12 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::backbone::machine::{code, Compile, Instr, Program, Value as MachineValue};
+use crate::backbone::machine::{Compile, Instr, Program, Value as MachineValue};
 use crate::backbone::semantics::{LeftToRight, OrderPolicy, RightToLeft};
 use crate::backbone::render::outline::Located;
-use crate::backbone::Context;
+
+use crate::features::bools::{try_compile_bools, Bools};
+use crate::features::lambda::{compile_lambda, Lambda, LambdaCompileError};
 
 use super::terms::{Construct, Term};
 
@@ -42,60 +44,29 @@ pub struct StlcCompilerBy<O = LeftToRight>(PhantomData<fn() -> O>);
 pub type StlcCompiler = StlcCompilerBy<LeftToRight>;
 pub type StlcCompilerRtl = StlcCompilerBy<RightToLeft>;
 
+/// `names` é a pilha de nomes ligados (índices de de Bruijn na máquina); o
+/// tipo do parâmetro é apagado.
 fn go<O: OrderPolicy<Construct>>(
     term: &Term,
-    ctx: &Context<()>,
+    names: &mut Vec<String>,
     out: &mut Vec<Instr>,
 ) -> Result<(), Located<CompileError>> {
     match term {
-        Term::Var(name) => {
-            let index = ctx.lookup_index(name).ok_or_else(|| {
-                Located::at(CompileError::UnboundVariable { name: name.clone() }, vec![])
-            })?;
-            out.push(Instr::Access(index));
-        }
-
-        Term::True => out.push(Instr::Bool(true)),
-        Term::False => out.push(Instr::Bool(false)),
-
-        Term::If { condition, then_branch, else_branch } => {
-            go::<O>(condition, ctx, out).map_err(|e| e.under(0))?;
-
-            let (mut then_code, mut else_code) = (Vec::new(), Vec::new());
-            go::<O>(then_branch, ctx, &mut then_code).map_err(|e| e.under(1))?;
-            go::<O>(else_branch, ctx, &mut else_code).map_err(|e| e.under(2))?;
-
-            out.push(Instr::Branch(code(then_code), code(else_code)));
-        }
-
-        // o tipo do parâmetro é apagado
-        Term::Lambda { param, body, .. } => {
-            let mut inner = Vec::new();
-            go::<O>(body, &ctx.extend(param.clone(), ()), &mut inner).map_err(|e| e.under(0))?;
-            out.push(Instr::Closure(code(inner)));
-        }
-
-        // convenção do Vm: função, argumento, apply
-        Term::App { func, arg } => {
-            if O::order(&Construct::App).left_first() {
-                go::<O>(func, ctx, out).map_err(|e| e.under(0))?;
-                go::<O>(arg, ctx, out).map_err(|e| e.under(1))?;
-            } else {
-                // `(closure: função; #0; apply); argumento; apply`: o argumento
-                // roda primeiro; o binder extra tem um nome que nenhuma
-                // variável do programa tem, e desloca os índices livres em 1
-                let mut inner = Vec::new();
-                go::<O>(func, &ctx.extend(String::new(), ()), &mut inner).map_err(|e| e.under(0))?;
-                inner.push(Instr::Access(0));
-                inner.push(Instr::Apply);
-                out.push(Instr::Closure(code(inner)));
-                go::<O>(arg, ctx, out).map_err(|e| e.under(1))?;
-            }
-            out.push(Instr::Apply);
-        }
+        Term::Bool(node) => try_compile_bools(
+            node,
+            &mut |child: &Term, out: &mut Vec<Instr>| go::<O>(child, names, out),
+            out,
+        ),
+        Term::Lam(node) => compile_lambda(
+            node,
+            O::order(&Construct::App).left_first(),
+            names,
+            &mut |child: &Term, names: &mut Vec<String>, out: &mut Vec<Instr>| {
+                go::<O>(child, names, out)
+            },
+            out,
+        ),
     }
-
-    Ok(())
 }
 
 impl<O: OrderPolicy<Construct>> Compile for StlcCompilerBy<O> {
@@ -105,21 +76,21 @@ impl<O: OrderPolicy<Construct>> Compile for StlcCompilerBy<O> {
 
     fn compile(term: &Term) -> Result<Program, CompileError> {
         let mut out = Vec::new();
-        go::<O>(term, &Context::empty(), &mut out).map_err(|located| located.error)?;
+        go::<O>(term, &mut Vec::new(), &mut out).map_err(|located| located.error)?;
         Ok(Program::new(out))
     }
 
     fn error_path(term: &Term) -> Option<Vec<usize>> {
-        go::<O>(term, &Context::empty(), &mut Vec::new()).err().map(|located| located.path)
+        go::<O>(term, &mut Vec::new(), &mut Vec::new()).err().map(|located| located.path)
     }
 
     /// Booleanos correspondem a booleanos; uma closure, a uma abstração
     /// (não há igualdade extensional entre funções).
     fn corresponds(machine: &MachineValue, source: &Term) -> bool {
         match (machine, source) {
-            (MachineValue::Closure(_), Term::Lambda { .. }) => true,
-            (MachineValue::Bool(b), Term::True) => *b,
-            (MachineValue::Bool(b), Term::False) => !*b,
+            (MachineValue::Closure(_), Term::Lam(Lambda::Abs { .. })) => true,
+            (MachineValue::Bool(b), Term::Bool(Bools::True)) => *b,
+            (MachineValue::Bool(b), Term::Bool(Bools::False)) => !*b,
             _ => false,
         }
     }
@@ -128,7 +99,7 @@ impl<O: OrderPolicy<Construct>> Compile for StlcCompilerBy<O> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backbone::machine::Vm;
+    use crate::backbone::machine::{code, Vm};
     use crate::backbone::machine::Machine;
     use crate::languages::lambda::stlc::testing::parse;
 
@@ -231,5 +202,13 @@ mod tests {
     #[test]
     fn applying_a_boolean_gets_stuck() {
         assert_eq!(run("true false"), None);
+    }
+}
+
+impl From<LambdaCompileError> for CompileError {
+    fn from(error: LambdaCompileError) -> Self {
+        match error {
+            LambdaCompileError::UnboundVariable { name } => Self::UnboundVariable { name },
+        }
     }
 }

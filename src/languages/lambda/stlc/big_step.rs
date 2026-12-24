@@ -26,7 +26,10 @@ use crate::backbone::semantics::{
     BigStep, Derivation, Eval, EvalDerivation, LeftToRight, OrderPolicy, RightToLeft,
 };
 
-use crate::backbone::render::outline::{under, Located};
+use crate::backbone::render::outline::Located;
+use crate::features::bools::{eval_bools, BoolEvalRule, Bools};
+use crate::features::core::{EvalError as CoreEvalError, ValueRule};
+use crate::features::lambda::{eval_lambda, LamEvalRule, LambdaEvalError};
 use super::terms::{Construct, Term};
 
 /// Profundidade máxima da derivação. O limite protege contra divergência
@@ -99,88 +102,69 @@ impl<O: OrderPolicy<Construct>> StlcBigStepBy<O> {
             return Err(Located::at(EvalError::TooDeep { limit: MAX_DEPTH }, vec![]));
         }
 
+        let mut sub = |child: &Term| Self::eval(child, depth + 1);
         match term {
-            Term::Var(name) => {
-                Err(Located::at(EvalError::UnboundVariable { name: name.clone() }, vec![]))
-            }
-
-            // E-True / E-False / E-Abs
-            Term::True => Ok(Derivation::axiom(
+            // E-True / E-False
+            Term::Bool(Bools::True) => Ok(Derivation::axiom(
                 Eval { term: term.clone(), value: term.clone() },
                 EvalRule::True,
             )),
-            Term::False => Ok(Derivation::axiom(
+            Term::Bool(Bools::False) => Ok(Derivation::axiom(
                 Eval { term: term.clone(), value: term.clone() },
                 EvalRule::False,
             )),
-            Term::Lambda { .. } => Ok(Derivation::axiom(
-                Eval { term: term.clone(), value: term.clone() },
-                EvalRule::Abs,
-            )),
-
             // E-IfTrue / E-IfFalse: só o ramo escolhido é avaliado
-            Term::If { condition, then_branch, else_branch } => {
-                let condition = under!(Self::eval(condition, depth + 1), 0);
-
-                let (rule, branch, index) = match &condition.conclusion.value {
-                    Term::True => (EvalRule::IfTrue, then_branch, 1),
-                    Term::False => (EvalRule::IfFalse, else_branch, 2),
-                    other => {
-                        return Err(Located::at(
-                            EvalError::InvalidCondition { found: other.clone() },
-                            vec![0],
-                        ))
-                    }
-                };
-
-                let branch = under!(Self::eval(branch, depth + 1), index);
-                let value = branch.conclusion.value.clone();
-
-                Ok(Derivation::node(
-                    Eval { term: term.clone(), value },
-                    rule,
-                    vec![condition, branch],
-                ))
+            Term::Bool(node) => eval_bools(term, node, &mut sub),
+            // E-Abs / E-App
+            Term::Lam(node) => {
+                eval_lambda(term, node, O::order(&Construct::App).left_first(), &mut sub)
             }
+        }
+    }
+}
 
-            // E-App
-            Term::App { func, arg } => {
-                let (func_derivation, arg_derivation) = if O::order(&Construct::App).left_first() {
-                    let f = under!(Self::eval(func, depth + 1), 0);
-                    let a = under!(Self::eval(arg, depth + 1), 1);
-                    (f, a)
-                } else {
-                    let a = under!(Self::eval(arg, depth + 1), 1);
-                    let f = under!(Self::eval(func, depth + 1), 0);
-                    (f, a)
-                };
+impl From<BoolEvalRule> for EvalRule {
+    fn from(rule: BoolEvalRule) -> Self {
+        match rule {
+            BoolEvalRule::IfTrue => Self::IfTrue,
+            BoolEvalRule::IfFalse => Self::IfFalse,
+        }
+    }
+}
 
-                let (param, body) = match &func_derivation.conclusion.value {
-                    Term::Lambda { param, body, .. } => (param.clone(), body.clone()),
-                    other => {
-                        return Err(Located::at(
-                            EvalError::NotAFunction { found: other.clone() },
-                            vec![0],
-                        ))
-                    }
-                };
+impl From<ValueRule> for EvalRule {
+    /// `eval_bools` só usa `ValueRule` para `true` e `false`, que `eval` trata antes.
+    fn from(_: ValueRule) -> Self {
+        Self::True
+    }
+}
 
-                // o corpo instanciado não existe no texto: o culpado é a aplicação
-                let instantiated = body.substitute(&param, &arg_derivation.conclusion.value);
-                let body_derivation = match Self::eval(&instantiated, depth + 1) {
-                    Ok(derivation) => derivation,
-                    Err(e) => return Err(Located::at(e.error, vec![])),
-                };
+impl From<LamEvalRule> for EvalRule {
+    fn from(rule: LamEvalRule) -> Self {
+        match rule {
+            LamEvalRule::Abs => Self::Abs,
+            LamEvalRule::App => Self::App,
+        }
+    }
+}
 
-                Ok(Derivation::node(
-                    Eval {
-                        term: term.clone(),
-                        value: body_derivation.conclusion.value.clone(),
-                    },
-                    EvalRule::App,
-                    vec![func_derivation, arg_derivation, body_derivation],
-                ))
+impl From<CoreEvalError<Term>> for EvalError {
+    fn from(error: CoreEvalError<Term>) -> Self {
+        match error {
+            CoreEvalError::InvalidCondition { found } => Self::InvalidCondition { found },
+            // `stlc` não tem `Nat` nem operadores
+            CoreEvalError::ExpectedNat { .. } | CoreEvalError::ExpectedBool { .. } => {
+                unreachable!("stlc has no Nat or operators")
             }
+        }
+    }
+}
+
+impl From<LambdaEvalError<Term>> for EvalError {
+    fn from(error: LambdaEvalError<Term>) -> Self {
+        match error {
+            LambdaEvalError::UnboundVariable { name } => Self::UnboundVariable { name },
+            LambdaEvalError::NotAFunction { found } => Self::NotAFunction { found },
         }
     }
 }

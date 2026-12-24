@@ -54,7 +54,7 @@ impl Term {
     }
 
     pub fn lambda(param: impl Into<String>, body: Term) -> Self {
-        Self::Lam(Lambda::Abs { param: param.into(), body: Box::new(body) })
+        Self::Lam(Lambda::Abs { param: param.into(), ann: (), body: Box::new(body) })
     }
 
     pub fn app(func: Term, arg: Term) -> Self {

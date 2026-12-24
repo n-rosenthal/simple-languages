@@ -19,6 +19,10 @@ use std::marker::PhantomData;
 
 use crate::backbone::semantics::{LeftToRight, OrderPolicy, Path, RightToLeft, Step, Transition};
 
+use crate::features::bools::{step_bools, BoolStepRule};
+use crate::features::lambda::{step_lambda, ByValueRule, Strategy};
+use crate::features::term::FamilyTerm;
+
 use super::terms::{Construct, Term};
 
 crate::rules! {
@@ -88,56 +92,37 @@ impl<O: OrderPolicy<Construct>> StlcSmallStepBy<O> {
     /// qualquer que seja a ordem; cada `Step` dá a esses dois o nome da sua
     /// regra.
     fn reduce(term: &Term) -> Option<(StepRule, Term, Path)> {
+        let mut sub = |child: &Term| Self::reduce(child).map(|(_, next, path)| (next, path));
         match term {
-            // valores e variáveis livres: nenhuma regra
-            Term::Var(_) | Term::True | Term::False | Term::Lambda { .. } => None,
-
-            Term::If { condition, then_branch, else_branch } => match **condition {
-                // E-IfTrue / E-IfFalse
-                Term::True => Some((StepRule::IfTrue, (**then_branch).clone(), vec![])),
-                Term::False => Some((StepRule::IfFalse, (**else_branch).clone(), vec![])),
-                // condição que é função: travado
-                Term::Lambda { .. } => None,
-                // E-If: reduz a condição
-                _ => {
-                    let (_, inner, mut path) = Self::reduce(condition)?;
-                    path.insert(0, 0);
-                    let next = Term::if_then_else(
-                        inner,
-                        (**then_branch).clone(),
-                        (**else_branch).clone(),
-                    );
-                    Some((StepRule::If, next, path))
-                }
-            },
-
-            Term::App { func, arg } => {
-                // o filho visitado primeiro, até virar valor; depois o outro
-                let left_first = O::order(&Construct::App).left_first();
-                let func_pending = !func.is_value();
-                let arg_pending = !arg.is_value();
-                let reduce_func = func_pending && (left_first || !arg_pending);
-                let reduce_arg = arg_pending && (!left_first || !func_pending);
-
-                if reduce_func {
-                    let (_, inner, mut path) = Self::reduce(func)?; // função travada: o termo todo trava
-                    path.insert(0, 0);
-                    return Some((StepRule::App1, Term::app(inner, (**arg).clone()), path));
-                }
-                if reduce_arg {
-                    let (_, inner, mut path) = Self::reduce(arg)?;
-                    path.insert(0, 1);
-                    return Some((StepRule::App2, Term::app((**func).clone(), inner), path));
-                }
-
-                // E-AppAbs: (λx:T. t) v → [x ↦ v] t
-                match &**func {
-                    Term::Lambda { param, body, .. } => {
-                        Some((StepRule::AppAbs, body.substitute(param, arg), vec![]))
-                    }
-                    _ => None, // `true v`: travado
-                }
+            Term::Bool(node) => {
+                let (rule, next, path) = step_bools(node, &mut sub)?;
+                Some((rule.into(), next, path))
             }
+            Term::Lam(node) => {
+                let strategy = Strategy::Value { left_first: O::order(&Construct::App).left_first() };
+                let (step, next, path) = step_lambda(node, strategy, &mut sub)?;
+                Some((ByValueRule::of(step).into(), next, path))
+            }
+        }
+    }
+}
+
+impl From<BoolStepRule> for StepRule {
+    fn from(rule: BoolStepRule) -> Self {
+        match rule {
+            BoolStepRule::IfTrue => Self::IfTrue,
+            BoolStepRule::IfFalse => Self::IfFalse,
+            BoolStepRule::If => Self::If,
+        }
+    }
+}
+
+impl From<ByValueRule> for StepRule {
+    fn from(rule: ByValueRule) -> Self {
+        match rule {
+            ByValueRule::App1 => Self::App1,
+            ByValueRule::App2 => Self::App2,
+            ByValueRule::AppAbs => Self::AppAbs,
         }
     }
 }

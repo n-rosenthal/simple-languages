@@ -36,7 +36,7 @@ pub fn to_nameless(
             .lookup_index(name)
             .map(NamelessTerm::Var)
             .ok_or_else(|| ConversionError::UnboundVariable { name: name.clone() }),
-        Lambda::Abs { param, body } => {
+        Lambda::Abs { param, body, .. } => {
             let extended = ctx.extend(param.clone(), ());
             let body_db = to_nameless(body, &extended)?;
             Ok(NamelessTerm::Abs(Box::new(body_db)))

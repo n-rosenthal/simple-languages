@@ -9,6 +9,7 @@ use std::fmt;
 use crate::backbone::machine::{code, Instr, Prim};
 use crate::backbone::render::latex::ToLatex;
 use crate::backbone::render::outline::{Located, Outline};
+use crate::backbone::syntax::context::Context;
 use crate::backbone::semantics::{Derivation, Eval, Path, Rule, Typed};
 use crate::backbone::syntax::frontend::{parse_integer, ParseError, TokenStream};
 use crate::backbone::syntax::source::Span;
@@ -217,22 +218,24 @@ where
 // Tipagem
 // =============================================================================
 
-pub fn type_nats<T, Ty, R>(
+pub fn type_nats<T, Ty, R, E>(
     term: &T,
+    ctx: &Context<Ty>,
     node: &Nats<T>,
-    sub: &mut dyn FnMut(&T) -> Result<TypingDer<T, Ty, R>, Located<TypeError<Ty>>>,
-) -> Result<TypingDer<T, Ty, R>, Located<TypeError<Ty>>>
+    sub: &mut dyn FnMut(&T) -> Result<TypingDer<T, Ty, R>, Located<E>>,
+) -> Result<TypingDer<T, Ty, R>, Located<E>>
 where
     T: HasNats,
     Ty: NatType,
     R: Rule + From<NatTypingRule>,
+    E: From<TypeError<Ty>>,
 {
-    let closed = |ty| Typed::closed(term.clone(), ty);
+    let closed = |ty| Typed::new(ctx.clone(), term.clone(), ty);
     let mut unary = |operand: &T, operator, rule: NatTypingRule, result: Ty| {
         let inner = sub(operand).map_err(|e| e.under(0))?;
         if !Ty::fits(&inner.conclusion.ty, &Ty::nat()) {
             return Err(Located::at(
-                TypeError::ExpectedNat { operator, found: inner.conclusion.ty },
+TypeError::ExpectedNat { operator, found: inner.conclusion.ty }.into(),
                 vec![0],
             ));
         }
@@ -624,8 +627,8 @@ mod tests {
         fn locate(t: &NatTerm) -> Result<Der, Located<TypeError<Ty>>> {
             let mut sub = |s: &NatTerm| Self::locate(s);
             match t {
-                NatTerm::Bool(n) => type_bools(t, n, Order::LeftToRight, &mut sub),
-                NatTerm::Nat(n) => type_nats(t, n, &mut sub),
+                NatTerm::Bool(n) => type_bools(t, &Context::empty(), n, Order::LeftToRight, &mut sub),
+                NatTerm::Nat(n) => type_nats(t, &Context::empty(), n, &mut sub),
             }
         }
     }

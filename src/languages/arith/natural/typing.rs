@@ -16,6 +16,7 @@ use super::terms::{order_of, Construct, Term};
 use super::types::Type;
 use super::variant::{Typed, Variant};
 use crate::backbone::semantics::OrderPolicy;
+use crate::backbone::Context;
 
 crate::compose_rules! {
     pub enum TypingRule { Bool(BoolTypingRule), Nat(NatTypingRule), Op(OpTypingRule) }
@@ -59,10 +60,10 @@ impl<V: Variant> TypedArithTyping<V> {
         let mut sub = |child: &Term| Self::locate(child);
         match term {
             Term::Bool(n) => {
-                type_bools(term, n, V::Check::order(&Construct::If), &mut sub)
+                type_bools(term, &Context::empty(), n, V::Check::order(&Construct::If), &mut sub)
             }
-            Term::Nat(n) => type_nats(term, n, &mut sub),
-            Term::Op(n) => type_ops(term, n, order_of::<V::Check>, &mut sub),
+            Term::Nat(n) => type_nats(term, &Context::empty(), n, &mut sub),
+            Term::Op(n) => type_ops(term, &Context::empty(), n, order_of::<V::Check>, &mut sub),
         }
     }
 }
