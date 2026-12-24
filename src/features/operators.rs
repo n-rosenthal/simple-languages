@@ -383,8 +383,8 @@ pub fn eval_ops<T, R, E>(
     term: &T,
     node: &Operators<T>,
     order: OrderOf,
-    sub: &mut dyn FnMut(&T) -> Result<Derivation<Eval<T, T>, R>, E>,
-) -> Result<Derivation<Eval<T, T>, R>, E>
+    sub: &mut dyn FnMut(&T) -> Result<Derivation<Eval<T, T>, R>, Located<E>>,
+) -> Result<Derivation<Eval<T, T>, R>, Located<E>>
 where
     T: HasOperators,
     R: Rule + From<OpEvalRule>,
@@ -392,16 +392,16 @@ where
 {
     match node {
         Operators::Not(t) => {
-            let inner = sub(t)?;
+            let inner = sub(t).map_err(|e| e.under(0))?;
             let (rule, value) = match bool_value(&inner.conclusion.value) {
                 Some(true) => (OpEvalRule::NotTrue, T::from_bools(Bools::False)),
                 Some(false) => (OpEvalRule::NotFalse, T::from_bools(Bools::True)),
                 None => {
-                    return Err(EvalError::ExpectedBool {
-                        operator: "not",
-                        found: inner.conclusion.value,
-                    }
-                    .into())
+                    return Err(Located::at(
+                        EvalError::ExpectedBool { operator: "not", found: inner.conclusion.value }
+                            .into(),
+                        vec![0],
+                    ))
                 }
             };
             Ok(Derivation::node(Eval { term: term.clone(), value }, rule.into(), vec![inner]))
@@ -412,7 +412,7 @@ where
 
             // avalia na ordem da linguagem; o primeiro erro é o do primeiro visitado
             for i in order(op.construct()).visit(2) {
-                let derivation = sub(children[i])?;
+                let derivation = sub(children[i]).map_err(|e| e.under(i))?;
                 let value = &derivation.conclusion.value;
                 let fits = if op.operand_is_nat() {
                     numeral_value(value).is_some()
@@ -421,12 +421,12 @@ where
                 };
                 if !fits {
                     let found = value.clone();
-                    return Err(if op.operand_is_nat() {
+                    let error = if op.operand_is_nat() {
                         EvalError::ExpectedNat { operator: op.symbol(), found }
                     } else {
                         EvalError::ExpectedBool { operator: op.symbol(), found }
-                    }
-                    .into());
+                    };
+                    return Err(Located::at(error.into(), vec![i]));
                 }
                 slots[i] = Some(derivation);
             }
@@ -936,12 +936,13 @@ mod tests {
     struct Big(());
     impl Big {
         fn eval_with(term: &OpTerm, order: OrderOf) -> Result<EvalDerivation<Self>, EvalError<OpTerm>> {
-            let mut sub = |s: &OpTerm| Self::eval_with(s, order);
+            let mut sub = |s: &OpTerm| Self::eval_with(s, order).map_err(|e| Located::at(e, Vec::new()));
             match term {
                 OpTerm::Bool(n) => eval_bools(term, n, &mut sub),
                 OpTerm::Nat(n) => eval_nats(term, n, &mut sub),
                 OpTerm::Op(n) => eval_ops(term, n, order, &mut sub),
             }
+            .map_err(|l| l.error)
         }
     }
     impl BigStep for Big {

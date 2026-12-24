@@ -39,10 +39,6 @@ fn is_abs<T: HasLambda>(term: &T) -> bool {
     matches!(term.as_lambda(), Some(Lambda::Abs { .. }))
 }
 
-fn is_var<T: HasLambda>(term: &T) -> bool {
-    matches!(term.as_lambda(), Some(Lambda::Var(_)))
-}
-
 // =============================================================================
 // Binders (para `impl Syntax`)
 // =============================================================================
@@ -188,6 +184,89 @@ pub fn step_lambda<T: HasLambda>(
                 None
             }
         },
+    }
+}
+
+// --- as regras de cada estratégia ---------------------------------------------
+
+crate::rules! {
+    pub enum ByValueRule {
+        App1 => "E-App1" { [r"t_1 \to t_1'"] => r"t_1\ t_2 \to t_1'\ t_2" },
+        App2 => "E-App2" { [r"t_2 \to t_2'"] => r"v_1\ t_2 \to v_1\ t_2'" },
+        AppAbs => "E-AppAbs" {
+            [] => r"(\lambda x.\, t_{12})\ v_2 \to [x \mapsto v_2]\, t_{12}"
+        },
+    }
+}
+
+crate::rules! {
+    pub enum ByValueRtlRule {
+        App1 => "E-App1" { [r"t_1 \to t_1'"] => r"t_1\ v_2 \to t_1'\ v_2" },
+        App2 => "E-App2" { [r"t_2 \to t_2'"] => r"t_1\ t_2 \to t_1\ t_2'" },
+        AppAbs => "E-AppAbs" {
+            [] => r"(\lambda x.\, t_{12})\ v_2 \to [x \mapsto v_2]\, t_{12}"
+        },
+    }
+}
+
+crate::rules! {
+    pub enum ByNameRule {
+        App1 => "E-App1" { [r"t_1 \to t_1'"] => r"t_1\ t_2 \to t_1'\ t_2" },
+        AppAbs => "E-AppAbs" {
+            [] => r"(\lambda x.\, t_{12})\ t_2 \to [x \mapsto t_2]\, t_{12}"
+        },
+    }
+}
+
+crate::rules! {
+    pub enum NormalOrderRule {
+        App1 => "E-App1" { [r"a_1 \to a_1'"] => r"a_1\ t_2 \to a_1'\ t_2" },
+        App2 => "E-App2" { [r"t_2 \to t_2'"] => r"n_1\ t_2 \to n_1\ t_2'" },
+        AppAbs => "E-AppAbs" {
+            [] => r"(\lambda x.\, t_{12})\ t_2 \to [x \mapsto t_2]\, t_{12}"
+        },
+        Abs => "E-Abs" { [r"t \to t'"] => r"\lambda x.\, t \to \lambda x.\, t'" },
+    }
+}
+
+/// A regra aplicada, sem nome de estratégia: cada estratégia converte para a sua.
+impl ByValueRule {
+    pub fn of(step: LamStep) -> Self {
+        match step {
+            LamStep::App1 => Self::App1,
+            LamStep::App2 => Self::App2,
+            LamStep::AppAbs | LamStep::Abs => Self::AppAbs,
+        }
+    }
+}
+
+impl ByValueRtlRule {
+    pub fn of(step: LamStep) -> Self {
+        match step {
+            LamStep::App1 => Self::App1,
+            LamStep::App2 => Self::App2,
+            LamStep::AppAbs | LamStep::Abs => Self::AppAbs,
+        }
+    }
+}
+
+impl ByNameRule {
+    pub fn of(step: LamStep) -> Self {
+        match step {
+            LamStep::App1 | LamStep::App2 => Self::App1,
+            LamStep::AppAbs | LamStep::Abs => Self::AppAbs,
+        }
+    }
+}
+
+impl NormalOrderRule {
+    pub fn of(step: LamStep) -> Self {
+        match step {
+            LamStep::App1 => Self::App1,
+            LamStep::App2 => Self::App2,
+            LamStep::AppAbs => Self::AppAbs,
+            LamStep::Abs => Self::Abs,
+        }
     }
 }
 
@@ -352,6 +431,8 @@ where
     Ok(())
 }
 
+/// Um argumento só dispensa parênteses se for átomo (`FamilyTerm::is_atom`):
+/// uma linguagem que contenha `Lambda` decide o que conta.
 pub fn fmt_lambda<T: HasLambda>(node: &Lambda<T>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match node {
         Lambda::Var(x) => write!(f, "{x}"),
@@ -365,7 +446,7 @@ pub fn fmt_lambda<T: HasLambda>(node: &Lambda<T>, f: &mut fmt::Formatter<'_>) ->
                 write!(f, "{func}")?;
             }
             write!(f, " ")?;
-            if is_var(&**arg) {
+            if arg.is_atom() {
                 write!(f, "{arg}")
             } else {
                 write!(f, "({arg})")
@@ -385,7 +466,7 @@ pub fn latex_lambda<T: HasLambda>(node: &Lambda<T>) -> String {
             } else {
                 func.to_latex()
             };
-            let arg_tex = if is_var(&**arg) {
+            let arg_tex = if arg.is_atom() {
                 arg.to_latex()
             } else {
                 format!("({})", arg.to_latex())
@@ -415,7 +496,7 @@ pub trait LambdaTokens: Copy + Eq + 'static {
     const RPAREN: Self;
 }
 
-/// Os tokens que começam um operando da aplicação.
+/// Os tokens que começam um operando da aplicação, num termo só com `Lambda`.
 pub fn application_starts<K: LambdaTokens>() -> [K; 3] {
     [K::IDENT, K::LPAREN, K::LAMBDA]
 }
@@ -458,10 +539,334 @@ pub fn parse_lambda_atom<N: LambdaNode, K: LambdaTokens>(
     None
 }
 
-/// `atom atom*`, associado à esquerda.
+/// `atom atom*`, associado à esquerda. `starts` são os tokens que começam um
+/// operando da aplicação: dependem de *todos* os fragmentos da linguagem
+/// (`(λx. x) true` só funciona se `true` estiver na lista).
 pub fn parse_lambda_term<N: LambdaNode, K: LambdaTokens>(
     stream: &mut TokenStream<'_, K>,
+    starts: &[K],
     atom: Grammar<'_, N, K>,
 ) -> Result<N, ParseError<K>> {
-    left_chain(stream, &application_starts::<K>(), atom, &N::app)
+    left_chain(stream, starts, atom, &N::app)
+}
+
+#[cfg(test)]
+mod tests {
+    //! `LamBool` contém `Lambda` e `Bools`: as funções dos dois fragmentos são as
+    //! mesmas de cada um sozinho (`BoolTerm`, `untyped`), sem cópia; os binders
+    //! alcançam os filhos do `if` porque a linguagem os junta em `Syntax`.
+
+    use super::*;
+    use crate::backbone::semantics::{BigStep, EvalDerivation, Step, Transition};
+    use crate::backbone::syntax::frontend::{lex, parse_complete, LexSpec, Words};
+    use crate::backbone::syntax::source::LineScanner;
+    use crate::backbone::Scanner;
+    use crate::backbone::ToLatex;
+    use crate::features::bools::*;
+    use crate::features::core::{EvalError, ValueRule};
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum LamBool {
+        Lam(Lambda<LamBool>),
+        Bool(Bools<LamBool>),
+    }
+
+    impl fmt::Display for LamBool {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Lam(n) => fmt_lambda(n, f),
+                Self::Bool(n) => fmt_bools(n, f),
+            }
+        }
+    }
+    impl ToLatex for LamBool {
+        fn to_latex(&self) -> String {
+            match self {
+                Self::Lam(n) => latex_lambda(n),
+                Self::Bool(n) => latex_bools(n),
+            }
+        }
+    }
+    impl FamilyTerm for LamBool {
+        fn is_value(&self) -> bool {
+            matches!(self, Self::Lam(Lambda::Abs { .. }) | Self::Bool(Bools::True | Bools::False))
+        }
+        fn is_atom(&self) -> bool {
+            // uma abstração como argumento precisa de parênteses: não é átomo
+            matches!(self, Self::Lam(Lambda::Var(_)) | Self::Bool(Bools::True | Bools::False))
+        }
+    }
+    impl HasLambda for LamBool {
+        fn from_lambda(node: Lambda<Self>) -> Self {
+            Self::Lam(node)
+        }
+        fn as_lambda(&self) -> Option<&Lambda<Self>> {
+            match self {
+                Self::Lam(n) => Some(n),
+                _ => None,
+            }
+        }
+    }
+    impl HasBools for LamBool {
+        fn from_bools(node: Bools<Self>) -> Self {
+            Self::Bool(node)
+        }
+        fn as_bools(&self) -> Option<&Bools<Self>> {
+            match self {
+                Self::Bool(n) => Some(n),
+                _ => None,
+            }
+        }
+    }
+    impl Syntax for LamBool {
+        fn as_var(&self) -> Option<&str> {
+            match self {
+                Self::Lam(n) => as_var_lambda(n),
+                _ => None,
+            }
+        }
+        fn var(name: String) -> Self {
+            Self::Lam(Lambda::Var(name))
+        }
+        fn children(&self) -> Vec<&Self> {
+            match self {
+                Self::Lam(n) => children_lambda(n),
+                Self::Bool(n) => children_bools(n),
+            }
+        }
+        fn binder(&self) -> Option<Binder<'_>> {
+            match self {
+                Self::Lam(n) => binder_lambda(n),
+                Self::Bool(_) => None,
+            }
+        }
+        fn rebuild(&self, binder: Option<String>, children: Vec<Self>) -> Self {
+            match self {
+                Self::Lam(n) => rebuild_lambda(n, binder, children),
+                Self::Bool(n) => rebuild_bools(n, children),
+            }
+        }
+        fn same_node(&self, other: &Self) -> bool {
+            match (self, other) {
+                (Self::Lam(a), Self::Lam(b)) => same_node_lambda(a, b),
+                (Self::Bool(a), Self::Bool(b)) => same_node_bools(a, b),
+                _ => false,
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    enum Tok {
+        Lambda,
+        Dot,
+        LParen,
+        RParen,
+        Ident,
+        True,
+        False,
+        If,
+        Then,
+        Else,
+    }
+    impl LambdaTokens for Tok {
+        const LAMBDA: Self = Tok::Lambda;
+        const DOT: Self = Tok::Dot;
+        const IDENT: Self = Tok::Ident;
+        const LPAREN: Self = Tok::LParen;
+        const RPAREN: Self = Tok::RParen;
+    }
+    impl BoolTokens for Tok {
+        const TRUE: Self = Tok::True;
+        const FALSE: Self = Tok::False;
+        const IF: Self = Tok::If;
+        const THEN: Self = Tok::Then;
+        const ELSE: Self = Tok::Else;
+    }
+    impl Grouped for LamBool {
+        fn grouped(self, _: usize, _: usize) -> Self {
+            self
+        }
+    }
+    impl LambdaNode for LamBool {
+        fn var(name: String, _: Span) -> Self {
+            Self::Lam(Lambda::Var(name))
+        }
+        fn abs(param: String, body: Self, _: Span) -> Self {
+            Self::Lam(Lambda::Abs { param, body: Box::new(body) })
+        }
+        fn app(func: Self, arg: Self) -> Self {
+            Self::Lam(Lambda::App { func: Box::new(func), arg: Box::new(arg) })
+        }
+    }
+    impl BoolNode for LamBool {
+        fn bools(node: Bools<Self>, _: Span) -> Self {
+            Self::Bool(node)
+        }
+    }
+
+    const SPEC: LexSpec<Tok> = LexSpec {
+        keywords: &[
+            ("true", Tok::True),
+            ("false", Tok::False),
+            ("if", Tok::If),
+            ("then", Tok::Then),
+            ("else", Tok::Else),
+        ],
+        symbols: &[("λ", Tok::Lambda), ("\\", Tok::Lambda), (".", Tok::Dot), ("(", Tok::LParen), (")", Tok::RParen)],
+        words: Words::Identifier(Tok::Ident),
+        ..LexSpec::EMPTY
+    };
+
+    type Stream<'a> = TokenStream<'a, Tok>;
+    type PErr = ParseError<Tok>;
+
+    const STARTS: [Tok; 6] = [Tok::Ident, Tok::LParen, Tok::Lambda, Tok::True, Tok::False, Tok::If];
+
+    fn term(stream: &mut Stream<'_>) -> Result<LamBool, PErr> {
+        parse_lambda_term(stream, &STARTS, &atom)
+    }
+
+    fn atom(stream: &mut Stream<'_>) -> Result<LamBool, PErr> {
+        if let Some(parsed) = parse_bool_atom(stream, &term) {
+            return parsed;
+        }
+        parse_lambda_atom(stream, &term).unwrap_or_else(|| Err(stream.unexpected()))
+    }
+
+    fn t(source: &str) -> LamBool {
+        let lines = LineScanner::scan(source).unwrap();
+        let tokens = lex(&SPEC, &lines).unwrap();
+        parse_complete(&tokens, term).unwrap()
+    }
+
+    crate::compose_rules! { enum StepRule { Lam(ByValueRule), Bool(BoolStepRule) } }
+    crate::compose_rules! {
+        enum EvalRule { Lam(LamEvalRule), Value(ValueRule), Bool(BoolEvalRule) }
+    }
+
+    struct Small;
+    impl Small {
+        fn reduce(t: &LamBool) -> Option<(StepRule, LamBool, Path)> {
+            let mut sub = |s: &LamBool| Self::reduce(s).map(|(_, t, p)| (t, p));
+            match t {
+                LamBool::Lam(n) => step_lambda(n, Strategy::Value { left_first: true }, &mut sub)
+                    .map(|(k, t, p)| (ByValueRule::of(k).into(), t, p)),
+                LamBool::Bool(n) => step_bools(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            }
+        }
+    }
+    impl Step for Small {
+        type State = LamBool;
+        type Rule = StepRule;
+        fn is_final(t: &LamBool) -> bool {
+            t.is_value()
+        }
+        fn step(t: &LamBool) -> Option<Transition<StepRule, LamBool>> {
+            let (rule, next, path) = Self::reduce(t)?;
+            Some(Transition::new(rule, t.clone(), next).at(path))
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Failure {
+        Lambda(LambdaEvalError<LamBool>),
+        Bool(EvalError<LamBool>),
+    }
+    impl From<LambdaEvalError<LamBool>> for Failure {
+        fn from(e: LambdaEvalError<LamBool>) -> Self {
+            Self::Lambda(e)
+        }
+    }
+    impl From<EvalError<LamBool>> for Failure {
+        fn from(e: EvalError<LamBool>) -> Self {
+            Self::Bool(e)
+        }
+    }
+    impl fmt::Display for Failure {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Lambda(e) => write!(f, "{e}"),
+                Self::Bool(e) => write!(f, "{e}"),
+            }
+        }
+    }
+    impl std::error::Error for Failure {}
+
+    struct Big;
+    impl Big {
+        fn eval(t: &LamBool) -> Result<EvalDerivation<Self>, Located<Failure>> {
+            let mut sub = |s: &LamBool| Self::eval(s);
+            match t {
+                LamBool::Lam(n) => eval_lambda(t, n, true, &mut sub),
+                LamBool::Bool(n) => eval_bools(t, n, &mut sub),
+            }
+        }
+    }
+    impl BigStep for Big {
+        type Term = LamBool;
+        type Value = LamBool;
+        type Rule = EvalRule;
+        type Error = Failure;
+        fn evaluate(t: &LamBool) -> Result<EvalDerivation<Self>, Failure> {
+            Self::eval(t).map_err(|l| l.error)
+        }
+    }
+
+    #[test]
+    fn errors_carry_the_path_to_the_offending_subterm() {
+        // `(λx. x) (if λy. y then true else false)`: o erro está na condição do `if`,
+        // que é o argumento (filho 1) da aplicação.
+        let err = Big::eval(&t("(λx. x) (if λy. y then true else false)")).unwrap_err();
+        assert_eq!(err.path, vec![1, 0]);
+        assert!(matches!(err.error, Failure::Bool(EvalError::InvalidCondition { .. })));
+    }
+
+    fn value_of(source: &str) -> LamBool {
+        Big::evaluate(&t(source)).unwrap().conclusion.value
+    }
+
+    #[test]
+    fn an_abstraction_applied_to_a_boolean_steps_with_both_fragments_rules() {
+        let mut term = t("(λx. if x then false else true) true");
+        let mut rules = Vec::new();
+        while let Some(step) = Small::step(&term) {
+            rules.push(step.rule.name());
+            term = step.to;
+        }
+        assert_eq!(rules, ["E-AppAbs", "E-IfTrue"]);
+        assert_eq!(term, t("false"));
+    }
+
+    #[test]
+    fn big_step_agrees_with_small_step() {
+        assert_eq!(value_of("(λx. if x then false else true) true"), t("false"));
+        assert_eq!(value_of("(λb. λx. if b then x else false) true false"), t("false"));
+        assert_eq!(value_of("(λf. f (f true)) (λx. if x then false else true)"), t("true"));
+    }
+
+    #[test]
+    fn an_if_with_a_function_condition_is_stuck() {
+        let term = t("if (λx. x) then true else false");
+        assert!(Small::step(&term).is_none());
+        let error = Big::evaluate(&term).unwrap_err().to_string();
+        assert_eq!(error, "if condition must be a Bool, found `λx. x`");
+    }
+
+    #[test]
+    fn binders_reach_the_children_of_an_if() {
+        let body = t("λx. if x then y else z");
+        let free: Vec<_> = body.free_vars().into_iter().collect();
+        assert_eq!(free, ["y", "z"]);
+        // `y := x` captura o `x` ligado a menos que o binder seja renomeado
+        let substituted = t("λx. if x then y else false").substitute("y", &t("x"));
+        assert!(substituted.alpha_eq(&t("λw. if w then x else false")));
+        assert!(!substituted.alpha_eq(&t("λx. if x then x else false")));
+    }
+
+    #[test]
+    fn printing_and_latex_cover_both_fragments() {
+        let term = t("λx. if x then (λy. y) true else false");
+        assert_eq!(term.to_string(), "λx. if x then (λy. y) true else false");
+        assert!(term.to_latex().contains(r"\lambda x"));
+    }
 }

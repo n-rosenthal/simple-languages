@@ -166,21 +166,21 @@ pub fn step_nats<T: HasNats>(
 pub fn eval_nats<T, R, E>(
     term: &T,
     node: &Nats<T>,
-    sub: &mut dyn FnMut(&T) -> Result<Derivation<Eval<T, T>, R>, E>,
-) -> Result<Derivation<Eval<T, T>, R>, E>
+    sub: &mut dyn FnMut(&T) -> Result<Derivation<Eval<T, T>, R>, Located<E>>,
+) -> Result<Derivation<Eval<T, T>, R>, Located<E>>
 where
     T: HasNats,
     R: Rule + From<NatEvalRule> + From<ValueRule>,
     E: From<EvalError<T>>,
 {
     let mut numeric = |operand: &T, operator: &'static str| {
-        let derivation = sub(operand)?;
+        let derivation = sub(operand).map_err(|e| e.under(0))?;
         match numeral_value(&derivation.conclusion.value) {
             Some(n) => Ok((derivation, n)),
-            None => Err(E::from(EvalError::ExpectedNat {
-                operator,
-                found: derivation.conclusion.value,
-            })),
+            None => Err(Located::at(
+                EvalError::ExpectedNat { operator, found: derivation.conclusion.value }.into(),
+                vec![0],
+            )),
         }
     };
     let node_of = |value: T, rule: NatEvalRule, inner| {
@@ -587,11 +587,12 @@ mod tests {
         type Rule = EvalRule;
         type Error = EvalError<NatTerm>;
         fn evaluate(term: &NatTerm) -> Result<EvalDerivation<Self>, Self::Error> {
-            let mut sub = |s: &NatTerm| Self::evaluate(s);
+            let mut sub = |s: &NatTerm| Self::evaluate(s).map_err(|e| Located::at(e, Vec::new()));
             match term {
                 NatTerm::Bool(n) => eval_bools(term, n, &mut sub),
                 NatTerm::Nat(n) => eval_nats(term, n, &mut sub),
             }
+            .map_err(|l| l.error)
         }
     }
 

@@ -74,6 +74,34 @@ crate::rules! {
 }
 
 // =============================================================================
+// Binders (para `impl Syntax` de uma linguagem que contenha o fragmento)
+// =============================================================================
+
+pub fn children_bools<T>(node: &Bools<T>) -> Vec<&T> {
+    match node {
+        Bools::True | Bools::False => vec![],
+        Bools::If(c, t, e) => vec![c, t, e],
+    }
+}
+
+pub fn rebuild_bools<T: HasBools>(node: &Bools<T>, children: Vec<T>) -> T {
+    let mut kids = children.into_iter();
+    T::from_bools(match node {
+        Bools::True => Bools::True,
+        Bools::False => Bools::False,
+        Bools::If(..) => Bools::If(
+            Box::new(kids.next().expect("an if has a condition")),
+            Box::new(kids.next().expect("an if has a then branch")),
+            Box::new(kids.next().expect("an if has an else branch")),
+        ),
+    })
+}
+
+pub fn same_node_bools<T>(a: &Bools<T>, b: &Bools<T>) -> bool {
+    std::mem::discriminant(a) == std::mem::discriminant(b)
+}
+
+// =============================================================================
 // Semântica estrutural
 // =============================================================================
 
@@ -103,8 +131,8 @@ pub fn step_bools<T: HasBools>(
 pub fn eval_bools<T, R, E>(
     term: &T,
     node: &Bools<T>,
-    sub: &mut dyn FnMut(&T) -> Result<Derivation<Eval<T, T>, R>, E>,
-) -> Result<Derivation<Eval<T, T>, R>, E>
+    sub: &mut dyn FnMut(&T) -> Result<Derivation<Eval<T, T>, R>, Located<E>>,
+) -> Result<Derivation<Eval<T, T>, R>, Located<E>>
 where
     T: HasBools,
     R: Rule + From<BoolEvalRule> + From<ValueRule>,
@@ -116,16 +144,16 @@ where
             ValueRule::Value.into(),
         )),
         Bools::If(condition, then_branch, else_branch) => {
-            let condition = sub(condition)?;
-            let (rule, branch) = match condition.conclusion.value.as_bools() {
-                Some(Bools::True) => (BoolEvalRule::IfTrue, then_branch),
-                Some(Bools::False) => (BoolEvalRule::IfFalse, else_branch),
+            let condition = sub(condition).map_err(|e| e.under(0))?;
+            let (rule, branch, index) = match condition.conclusion.value.as_bools() {
+                Some(Bools::True) => (BoolEvalRule::IfTrue, then_branch, 1),
+                Some(Bools::False) => (BoolEvalRule::IfFalse, else_branch, 2),
                 _ => {
                     let found = condition.conclusion.value.clone();
-                    return Err(EvalError::InvalidCondition { found }.into());
+                    return Err(Located::at(EvalError::InvalidCondition { found }.into(), vec![0]));
                 }
             };
-            let branch = sub(branch)?;
+            let branch = sub(branch).map_err(|e| e.under(index))?;
             let value = branch.conclusion.value.clone();
             Ok(Derivation::node(
                 Eval { term: term.clone(), value },
@@ -419,7 +447,8 @@ mod tests {
         type Error = EvalError<BoolTerm>;
         fn evaluate(t: &BoolTerm) -> Result<EvalDerivation<Self>, Self::Error> {
             let BoolTerm::Bool(n) = t;
-            eval_bools(t, n, &mut |s| Self::evaluate(s))
+            eval_bools(t, n, &mut |s| Self::evaluate(s).map_err(|e| Located::at(e, Vec::new())))
+                .map_err(|l| l.error)
         }
     }
 

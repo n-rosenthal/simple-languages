@@ -48,47 +48,8 @@ use crate::features::term::FamilyTerm;
 
 use super::terms::{Construct, Term};
 
-crate::rules! {
-    pub enum ByValueRule {
-        App1 => "E-App1" { [r"t_1 \to t_1'"] => r"t_1\ t_2 \to t_1'\ t_2" },
-        App2 => "E-App2" { [r"t_2 \to t_2'"] => r"v_1\ t_2 \to v_1\ t_2'" },
-        AppAbs => "E-AppAbs" {
-            [] => r"(\lambda x.\, t_{12})\ v_2 \to [x \mapsto v_2]\, t_{12}"
-        },
-    }
-}
+pub use crate::features::lambda::{ByNameRule, ByValueRtlRule, ByValueRule, NormalOrderRule};
 
-crate::rules! {
-    pub enum ByValueRtlRule {
-        App1 => "E-App1" { [r"t_1 \to t_1'"] => r"t_1\ v_2 \to t_1'\ v_2" },
-        App2 => "E-App2" { [r"t_2 \to t_2'"] => r"t_1\ t_2 \to t_1\ t_2'" },
-        AppAbs => "E-AppAbs" {
-            [] => r"(\lambda x.\, t_{12})\ v_2 \to [x \mapsto v_2]\, t_{12}"
-        },
-    }
-}
-
-crate::rules! {
-    pub enum ByNameRule {
-        App1 => "E-App1" { [r"t_1 \to t_1'"] => r"t_1\ t_2 \to t_1'\ t_2" },
-        AppAbs => "E-AppAbs" {
-            [] => r"(\lambda x.\, t_{12})\ t_2 \to [x \mapsto t_2]\, t_{12}"
-        },
-    }
-}
-
-crate::rules! {
-    pub enum NormalOrderRule {
-        App1 => "E-App1" { [r"a_1 \to a_1'"] => r"a_1\ t_2 \to a_1'\ t_2" },
-        App2 => "E-App2" { [r"t_2 \to t_2'"] => r"n_1\ t_2 \to n_1\ t_2'" },
-        AppAbs => "E-AppAbs" {
-            [] => r"(\lambda x.\, t_{12})\ t_2 \to [x \mapsto t_2]\, t_{12}"
-        },
-        Abs => "E-Abs" { [r"t \to t'"] => r"\lambda x.\, t \to \lambda x.\, t'" },
-    }
-}
-
-/// A regra aplicada, sem nome de estratégia: cada estratégia converte para a sua.
 fn reduce(strategy: Strategy, term: &Term) -> Option<(Kind, Term, Path)> {
     let mut sub = |child: &Term| reduce(strategy, child).map(|(_, next, path)| (next, path));
     step_lambda(term.node(), strategy, &mut sub)
@@ -114,11 +75,7 @@ impl Step for CallByValue<LeftToRight> {
 
     fn step(term: &Term) -> Option<Transition<ByValueRule, Term>> {
         let (kind, next, path) = reduce(Self::mode(), term)?;
-        let rule = match kind {
-            Kind::App1 => ByValueRule::App1,
-            Kind::App2 => ByValueRule::App2,
-            Kind::AppAbs | Kind::Abs => ByValueRule::AppAbs,
-        };
+        let rule = ByValueRule::of(kind);
         Some(Transition::new(rule, term.clone(), next).at(path))
     }
 }
@@ -133,11 +90,7 @@ impl Step for CallByValue<RightToLeft> {
 
     fn step(term: &Term) -> Option<Transition<ByValueRtlRule, Term>> {
         let (kind, next, path) = reduce(Self::mode(), term)?;
-        let rule = match kind {
-            Kind::App1 => ByValueRtlRule::App1,
-            Kind::App2 => ByValueRtlRule::App2,
-            Kind::AppAbs | Kind::Abs => ByValueRtlRule::AppAbs,
-        };
+        let rule = ByValueRtlRule::of(kind);
         Some(Transition::new(rule, term.clone(), next).at(path))
     }
 }
@@ -154,10 +107,7 @@ impl Step for CallByName {
 
     fn step(term: &Term) -> Option<Transition<ByNameRule, Term>> {
         let (kind, next, path) = reduce(Strategy::Name, term)?;
-        let rule = match kind {
-            Kind::App1 | Kind::App2 => ByNameRule::App1,
-            Kind::AppAbs | Kind::Abs => ByNameRule::AppAbs,
-        };
+        let rule = ByNameRule::of(kind);
         Some(Transition::new(rule, term.clone(), next).at(path))
     }
 }
@@ -175,12 +125,7 @@ impl Step for NormalOrder {
 
     fn step(term: &Term) -> Option<Transition<NormalOrderRule, Term>> {
         let (kind, next, path) = reduce(Strategy::Normal, term)?;
-        let rule = match kind {
-            Kind::App1 => NormalOrderRule::App1,
-            Kind::App2 => NormalOrderRule::App2,
-            Kind::AppAbs => NormalOrderRule::AppAbs,
-            Kind::Abs => NormalOrderRule::Abs,
-        };
+        let rule = NormalOrderRule::of(kind);
         Some(Transition::new(rule, term.clone(), next).at(path))
     }
 }

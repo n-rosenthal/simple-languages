@@ -9,7 +9,9 @@
 use crate::backbone::syntax::frontend::parse_complete;
 use crate::backbone::syntax::source::Span;
 use crate::backbone::Parser;
-use crate::features::lambda::{parse_lambda_atom, parse_lambda_term, LambdaNode, LambdaTokens};
+use crate::features::lambda::{
+    application_starts, parse_lambda_atom, parse_lambda_term, LambdaNode, LambdaTokens,
+};
 use crate::features::term::Grouped;
 
 use super::terms::Term;
@@ -54,7 +56,7 @@ impl LambdaNode for Term {
 /// atom ::= x | λx. term | ( term )
 /// ```
 pub(super) fn term<N: LambdaNode>(stream: &mut TokenStream<'_>) -> Result<N, ParseError> {
-    parse_lambda_term(stream, &atom::<N>)
+    parse_lambda_term(stream, &application_starts::<T>(), &atom::<N>)
 }
 
 fn atom<N: LambdaNode>(stream: &mut TokenStream<'_>) -> Result<N, ParseError> {
