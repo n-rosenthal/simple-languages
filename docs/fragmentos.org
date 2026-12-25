@@ -220,3 +220,11 @@ seguem o molde de =Lets= (TAPL, cap. 11.6 e 11.8).
 - *=features/toy.rs=:* a linguagem de brinquedo dos testes (=Bools= + =Lambda<_, Ty>=
   + =Lets= + =Pairs= + =Records=), só com construtores; os testes de =pairs.rs= e
   =records.rs= usam as funções =step=, =eval= e =typ= dela.
+
+* Variants e =case=
+Fragmento =Variants<T, A>= (TAPL 11.10): =Tag { label, payload, ann }=, =Case { scrutinee, arms }= e =Arm { label, binder, body }=.
+- O serviço de binders dá um binder por nó; como cada ramo do =case= liga um nome, cada ramo é um nó (=Arm=), filho do =Case=. Os filhos do =Case= são =[escrutínio, ramo0, ramo1, ...]=, então um erro no corpo do ramo i fica em =[1+i, 0]=.
+- A anotação =A= é o tipo da variante (=as T=), como em =Lambda<T, A>=. A linguagem fornece =VariantType= (=alternatives()=).
+- Regras: =E-CaseVariant=, =E-Case=, =E-Variant= (passo pequeno); =E-Case=, =E-Variant= (natural); =T-Variant=, =T-Case= (tipos).
+- O =case= tem de ser exaustivo, sem ramos repetidos ou desconhecidos (=MissingArm=, =DuplicateArm=, =UnknownArm=). Os ramos têm todos o mesmo tipo (sem subtipos ainda: virão como política).
+- Não há compilação: a máquina de pilha não tem instruções de variante.

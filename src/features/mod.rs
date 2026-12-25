@@ -12,6 +12,7 @@ pub mod lambda;
 pub mod lets;
 pub mod pairs;
 pub mod records;
+pub mod variants;
 #[cfg(test)]
 pub(crate) mod toy;
 pub mod operators;
