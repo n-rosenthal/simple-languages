@@ -200,3 +200,23 @@ fragmentos, =eval_bools=, =eval_nats= e =eval_ops= devem aceitar =Located<E>=.
   impressão, substituição sem captura, os dois passos, a derivação com o
   contexto estendido e os caminhos dos erros. O fragmento ainda não está ligado
   ao =stlc-ext=: o próximo passo é pares e registros, e só então trocar o =ExtTerm=.
+
+* Pairs e Records
+
+=features/pairs.rs= (=(a, b)=, =t.1=, =t.2=) e =features/records.rs= (={l = t}=, =t.l=)
+seguem o molde de =Lets= (TAPL, cap. 11.6 e 11.8).
+- *Valores:* um par (ou registro) é valor quando os componentes são valores;
+  quem diz é =FamilyTerm::is_value= da linguagem. Os passos usam =is_value= dos
+  filhos: =E-Pair1=, =E-Pair2=, =E-Rcd= reduzem da esquerda para a direita.
+- *Tipos:* =ProdType= (=prod=, =as_prod=) e =RecordType= (=record=, =field=,
+  =is_record=). Se a ordem dos campos importa na igualdade de tipos é decisão do
+  tipo da linguagem.
+- *Erros:* =PairEvalError=, =PairTypeError=, =RecordEvalError= e =RecordTypeError=
+  (campo ausente, não é registro, rótulo duplicado), todos com caminho: o operando
+  que falhou, ou o campo duplicado.
+- *Sem parser nem compilação:* =(= também agrupa, então o parser dos pares e das
+  projeções fica na gramática da linguagem; a máquina ainda não tem instruções de
+  par ou registro.
+- *=features/toy.rs=:* a linguagem de brinquedo dos testes (=Bools= + =Lambda<_, Ty>=
+  + =Lets= + =Pairs= + =Records=), só com construtores; os testes de =pairs.rs= e
+  =records.rs= usam as funções =step=, =eval= e =typ= dela.

@@ -10,5 +10,9 @@ pub mod bools;
 pub mod nats;
 pub mod lambda;
 pub mod lets;
+pub mod pairs;
+pub mod records;
+#[cfg(test)]
+pub(crate) mod toy;
 pub mod operators;
 pub mod spans;
