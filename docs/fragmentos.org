@@ -228,3 +228,10 @@ Fragmento =Variants<T, A>= (TAPL 11.10): =Tag { label, payload, ann }=, =Case { 
 - Regras: =E-CaseVariant=, =E-Case=, =E-Variant= (passo pequeno); =E-Case=, =E-Variant= (natural); =T-Variant=, =T-Case= (tipos).
 - O =case= tem de ser exaustivo, sem ramos repetidos ou desconhecidos (=MissingArm=, =DuplicateArm=, =UnknownArm=). Os ramos têm todos o mesmo tipo (sem subtipos ainda: virão como política).
 - Não há compilação: a máquina de pilha não tem instruções de variante.
+
+* Refs e armazenamento
+Fragmento =Refs<T>= (TAPL cap. 13): =Ref=, =Deref=, =Assign= e =Loc= (=@n=, só em tempo de execução).
+- O armazenamento =μ= é um =Store<T>=. =step_refs= e =eval_refs= o recebem à parte, e a recursão =sub= recebe =&mut Store<T>=; os outros fragmentos não mudam: a linguagem decide como passar o armazenamento (no toy, =step_in= / =eval_in=; =step= e =eval= criam um armazenamento vazio).
+- Tipagem: =type_refs= recebe =Σ= (=&[Ty]=, o tipo de cada endereço), usado só em =T-Loc=. =Ty= precisa de =RefType= e =UnitType=; o termo precisa de =HasRefs::unit()= (resultado de =:==).
+- Ordem: o alvo de =:== avalia antes do valor. Um endereço que não está no armazenamento trava o passo pequeno e é erro (=DanglingLoc=) no natural.
+- Limite: a conclusão natural é =t ⇓ v=; o armazenamento final não está nela. Sem parser e sem compilação.

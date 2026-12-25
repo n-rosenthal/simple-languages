@@ -16,6 +16,7 @@ use super::lambda::*;
 use super::lets::*;
 use super::pairs::*;
 use super::records::*;
+use super::refs::*;
 use super::variants::*;
 use super::term::FamilyTerm;
 use super::types::{BoolType, UnitType};
@@ -28,6 +29,7 @@ pub enum Toy {
     Pair(Pairs<Toy>),
     Rec(Records<Toy>),
     Var(Variants<Toy, Ty>),
+    Ref(Refs<Toy>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +42,7 @@ pub enum Ty {
     Record(Vec<(String, Ty)>),
     /// Alternativas ordenadas por etiqueta.
     Variant(Vec<(String, Ty)>),
+    Ref(Box<Ty>),
 }
 
 impl fmt::Display for Ty {
@@ -53,6 +56,7 @@ impl fmt::Display for Ty {
                 let inner: Vec<_> = fields.iter().map(|(l, t)| format!("{l}:{t}")).collect();
                 write!(f, "{{{}}}", inner.join(", "))
             }
+            Ty::Ref(t) => write!(f, "Ref {t}"),
             Ty::Variant(alts) => {
                 let inner: Vec<_> = alts.iter().map(|(l, t)| format!("{l}:{t}")).collect();
                 write!(f, "<{}>", inner.join(", "))
@@ -129,6 +133,17 @@ impl VariantType for Ty {
         }
     }
 }
+impl RefType for Ty {
+    fn reference(target: Self) -> Self {
+        Ty::Ref(Box::new(target))
+    }
+    fn as_ref_type(&self) -> Option<&Self> {
+        match self {
+            Ty::Ref(t) => Some(t),
+            _ => None,
+        }
+    }
+}
 pub fn variant_ty(mut alts: Vec<(&str, Ty)>) -> Ty {
     alts.sort_by(|a, b| a.0.cmp(b.0));
     Ty::Variant(alts.into_iter().map(|(l, t)| (l.to_string(), t)).collect())
@@ -173,6 +188,18 @@ pub fn proj(t: Toy, label: &str) -> Toy {
     Toy::Rec(Records::Proj(Box::new(t), label.into()))
 }
 
+pub fn new_ref(t: Toy) -> Toy {
+    Toy::Ref(Refs::Ref(Box::new(t)))
+}
+pub fn deref(t: Toy) -> Toy {
+    Toy::Ref(Refs::Deref(Box::new(t)))
+}
+pub fn assign(target: Toy, value: Toy) -> Toy {
+    Toy::Ref(Refs::Assign(Box::new(target), Box::new(value)))
+}
+pub fn loc(n: usize) -> Toy {
+    Toy::Ref(Refs::Loc(n))
+}
 pub fn tag(label: &str, payload: Toy, ty: Ty) -> Toy {
     Toy::Var(Variants::Tag { label: label.into(), payload: Box::new(payload), ann: ty })
 }
@@ -194,6 +221,7 @@ impl fmt::Display for Toy {
             Self::Pair(n) => fmt_pairs(n, f),
             Self::Rec(n) => fmt_records(n, f),
             Self::Var(n) => fmt_variants(n, f),
+            Self::Ref(n) => fmt_refs(n, f),
         }
     }
 }
@@ -206,6 +234,7 @@ impl ToLatex for Toy {
             Self::Pair(n) => latex_pairs(n),
             Self::Rec(n) => latex_records(n),
             Self::Var(n) => latex_variants(n),
+            Self::Ref(n) => latex_refs(n),
         }
     }
 }
@@ -221,6 +250,7 @@ impl FamilyTerm for Toy {
             Self::Rec(_) => false,
             Self::Var(Variants::Tag { payload, .. }) => payload.is_value(),
             Self::Var(_) => false,
+            Self::Ref(n) => matches!(n, Refs::Loc(_)),
         }
     }
     fn is_atom(&self) -> bool {
@@ -232,6 +262,7 @@ impl FamilyTerm for Toy {
                 | Self::Pair(Pairs::Pair(..))
                 | Self::Rec(Records::Record(_))
                 | Self::Var(Variants::Tag { .. })
+                | Self::Ref(Refs::Loc(_))
         )
     }
     fn is_open(&self) -> bool {
@@ -308,6 +339,20 @@ impl HasVariants<Ty> for Toy {
         }
     }
 }
+impl HasRefs for Toy {
+    fn from_refs(node: Refs<Self>) -> Self {
+        Self::Ref(node)
+    }
+    fn as_refs(&self) -> Option<&Refs<Self>> {
+        match self {
+            Self::Ref(n) => Some(n),
+            _ => None,
+        }
+    }
+    fn unit() -> Self {
+        Self::Let(Lets::Unit)
+    }
+}
 impl Syntax for Toy {
     fn as_var(&self) -> Option<&str> {
         match self {
@@ -326,6 +371,7 @@ impl Syntax for Toy {
             Self::Pair(n) => children_pairs(n),
             Self::Rec(n) => children_records(n),
             Self::Var(n) => children_variants(n),
+            Self::Ref(n) => children_refs(n),
         }
     }
     fn binder(&self) -> Option<Binder<'_>> {
@@ -344,6 +390,7 @@ impl Syntax for Toy {
             Self::Pair(n) => rebuild_pairs(n, children),
             Self::Rec(n) => rebuild_records(n, children),
             Self::Var(n) => rebuild_variants(n, binder, children),
+            Self::Ref(n) => rebuild_refs(n, children),
         }
     }
     fn same_node(&self, other: &Self) -> bool {
@@ -354,6 +401,7 @@ impl Syntax for Toy {
             (Self::Pair(a), Self::Pair(b)) => same_node_pairs(a, b),
             (Self::Rec(a), Self::Rec(b)) => same_node_records(a, b),
             (Self::Var(a), Self::Var(b)) => same_node_variants(a, b),
+            (Self::Ref(a), Self::Ref(b)) => same_node_refs(a, b),
             _ => false,
         }
     }
@@ -364,25 +412,35 @@ impl Syntax for Toy {
 crate::compose_rules! {
     pub enum StepRule {
         Let(LetStepRule), Lam(ByValueRule), Bool(BoolStepRule), Pair(PairStepRule), Rec(RecordStepRule),
-        Var(VariantStepRule)
+        Var(VariantStepRule), Ref(RefStepRule)
     }
 }
 crate::compose_rules! {
     pub enum EvalRule {
         Let(LetEvalRule), Lam(LamEvalRule), Value(ValueRule), Bool(BoolEvalRule),
-        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule)
+        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule)
     }
 }
 crate::compose_rules! {
     pub enum TypingRule {
         Let(LetTypingRule), Lam(LamTypingRule), Bool(BoolTypingRule),
-        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule)
+        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule)
     }
 }
 
-/// A regra mais externa, o termo seguinte e o caminho do redex.
+/// A regra mais externa, o termo seguinte e o caminho do redex (sem armazenamento
+/// visível: um `ref` aloca num armazenamento descartado).
 pub fn step(t: &Toy) -> Option<(StepRule, Toy, Path)> {
-    let mut sub = |s: &Toy| step(s).map(|(_, next, path)| (next, path));
+    step_in(t, &mut Store::new())
+}
+
+/// O mesmo passo, sobre um armazenamento que ele pode ler e alterar.
+pub fn step_in(t: &Toy, store: &mut Store<Toy>) -> Option<(StepRule, Toy, Path)> {
+    if let Toy::Ref(n) = t {
+        return step_refs(n, store, &mut |s, st| step_in(s, st).map(|(_, next, path)| (next, path)))
+            .map(|(r, t, p)| (r.into(), t, p));
+    }
+    let mut sub = |s: &Toy| step_in(s, store).map(|(_, next, path)| (next, path));
     match t {
         Toy::Let(n) => step_lets(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
         Toy::Bool(n) => step_bools(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
@@ -391,6 +449,7 @@ pub fn step(t: &Toy) -> Option<(StepRule, Toy, Path)> {
         Toy::Pair(n) => step_pairs(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
         Toy::Rec(n) => step_records(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
         Toy::Var(n) => step_variants(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+        Toy::Ref(_) => unreachable!("handled above"),
     }
 }
 
@@ -401,6 +460,7 @@ pub enum Failure {
     Pair(PairEvalError<Toy>),
     Record(RecordEvalError<Toy>),
     Variant(VariantEvalError<Toy>),
+    Ref(RefEvalError<Toy>),
 }
 impl From<LambdaEvalError<Toy>> for Failure {
     fn from(e: LambdaEvalError<Toy>) -> Self {
@@ -417,6 +477,11 @@ impl From<PairEvalError<Toy>> for Failure {
         Self::Pair(e)
     }
 }
+impl From<RefEvalError<Toy>> for Failure {
+    fn from(e: RefEvalError<Toy>) -> Self {
+        Self::Ref(e)
+    }
+}
 impl From<VariantEvalError<Toy>> for Failure {
     fn from(e: VariantEvalError<Toy>) -> Self {
         Self::Variant(e)
@@ -431,7 +496,14 @@ impl From<RecordEvalError<Toy>> for Failure {
 pub type Evaluation = Derivation<Eval<Toy, Toy>, EvalRule>;
 
 pub fn eval(t: &Toy) -> Result<Evaluation, Located<Failure>> {
-    let mut sub = |s: &Toy| eval(s);
+    eval_in(t, &mut Store::new())
+}
+
+pub fn eval_in(t: &Toy, store: &mut Store<Toy>) -> Result<Evaluation, Located<Failure>> {
+    if let Toy::Ref(n) = t {
+        return eval_refs(t, n, store, &mut |s, st| eval_in(s, st));
+    }
+    let mut sub = |s: &Toy| eval_in(s, store);
     match t {
         Toy::Let(n) => eval_lets(t, n, &mut sub),
         Toy::Bool(n) => eval_bools(t, n, &mut sub),
@@ -439,6 +511,7 @@ pub fn eval(t: &Toy) -> Result<Evaluation, Located<Failure>> {
         Toy::Pair(n) => eval_pairs(t, n, &mut sub),
         Toy::Rec(n) => eval_records(t, n, &mut sub),
         Toy::Var(n) => eval_variants(t, n, &mut sub),
+        Toy::Ref(_) => unreachable!("handled above"),
     }
 }
 
@@ -449,6 +522,7 @@ pub enum TFailure {
     Pair(PairTypeError<Ty>),
     Record(RecordTypeError<Ty>),
     Variant(VariantTypeError<Ty>),
+    Ref(RefTypeError<Ty>),
 }
 impl From<LambdaTypeError<Ty>> for TFailure {
     fn from(e: LambdaTypeError<Ty>) -> Self {
@@ -465,6 +539,11 @@ impl From<PairTypeError<Ty>> for TFailure {
         Self::Pair(e)
     }
 }
+impl From<RefTypeError<Ty>> for TFailure {
+    fn from(e: RefTypeError<Ty>) -> Self {
+        Self::Ref(e)
+    }
+}
 impl From<VariantTypeError<Ty>> for TFailure {
     fn from(e: VariantTypeError<Ty>) -> Self {
         Self::Variant(e)
@@ -479,13 +558,19 @@ impl From<RecordTypeError<Ty>> for TFailure {
 pub type Typing = TypingDer<Toy, Ty, TypingRule>;
 
 pub fn typ(ctx: &Context<Ty>, t: &Toy) -> Result<Typing, Located<TFailure>> {
+    typ_in(ctx, &[], t)
+}
+
+/// `sigma` é o tipo do armazenamento (o tipo de cada endereço).
+pub fn typ_in(ctx: &Context<Ty>, sigma: &[Ty], t: &Toy) -> Result<Typing, Located<TFailure>> {
     match t {
-        Toy::Let(n) => type_lets(t, ctx, n, &mut |c, s| typ(c, s)),
-        Toy::Bool(n) => type_bools(t, ctx, n, Order::LeftToRight, &mut |s| typ(ctx, s)),
-        Toy::Lam(n) => type_lambda(t, ctx, n, true, &mut |c, s| typ(c, s)),
-        Toy::Pair(n) => type_pairs(t, ctx, n, &mut |c, s| typ(c, s)),
-        Toy::Rec(n) => type_records(t, ctx, n, &mut |c, s| typ(c, s)),
-        Toy::Var(n) => type_variants(t, ctx, n, &mut |c, s| typ(c, s)),
+        Toy::Let(n) => type_lets(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Toy::Bool(n) => type_bools(t, ctx, n, Order::LeftToRight, &mut |s| typ_in(ctx, sigma, s)),
+        Toy::Lam(n) => type_lambda(t, ctx, n, true, &mut |c, s| typ_in(c, sigma, s)),
+        Toy::Pair(n) => type_pairs(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Toy::Rec(n) => type_records(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Toy::Var(n) => type_variants(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Toy::Ref(n) => type_refs(t, ctx, sigma, n, &mut |c, s| typ_in(c, sigma, s)),
     }
 }
 
@@ -501,4 +586,15 @@ pub fn run(mut t: Toy) -> (Vec<&'static str>, Toy) {
         t = next;
     }
     (rules, t)
+}
+
+/// Como `run`, mas devolve também o armazenamento final.
+pub fn run_with_store(mut t: Toy) -> (Vec<&'static str>, Toy, Store<Toy>) {
+    let mut store = Store::new();
+    let mut rules = Vec::new();
+    while let Some((rule, next, _)) = step_in(&t, &mut store) {
+        rules.push(rule.name());
+        t = next;
+    }
+    (rules, t, store)
 }

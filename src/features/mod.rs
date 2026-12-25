@@ -13,6 +13,7 @@ pub mod lets;
 pub mod pairs;
 pub mod records;
 pub mod variants;
+pub mod refs;
 #[cfg(test)]
 pub(crate) mod toy;
 pub mod operators;
