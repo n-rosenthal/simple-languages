@@ -464,7 +464,7 @@ where
     match node {
         Operators::Not(t) => {
             let inner = sub(t).map_err(|e| e.under(0))?;
-            if !Ty::fits(&inner.conclusion.ty, &Ty::bool()) {
+            if !inner.conclusion.ty.is_subtype_of(&Ty::bool()) {
                 return Err(Located::at(
 TypeError::OperandMismatch {
                         operator: "not",
@@ -483,7 +483,7 @@ TypeError::OperandMismatch {
 
             for i in order(op.construct()).visit(2) {
                 let derivation = sub(children[i]).map_err(|e| e.under(i))?;
-                if !Ty::fits(&derivation.conclusion.ty, &operand) {
+                if !derivation.conclusion.ty.is_subtype_of(&operand) {
                     return Err(Located::at(
 TypeError::OperandMismatch {
                             operator: op.symbol(),
@@ -968,6 +968,7 @@ mod tests {
             write!(f, "{self:?}")
         }
     }
+    impl crate::features::types::Subtyping for Ty {}
     impl BoolType for Ty {
         fn bool() -> Self {
             Ty::Bool

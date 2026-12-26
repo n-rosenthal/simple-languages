@@ -79,6 +79,7 @@ impl ArrowType for Type {
     }
 }
 
+impl crate::features::types::Subtyping for Type {}
 impl BoolType for Type {
     fn bool() -> Self {
         Type::Bool

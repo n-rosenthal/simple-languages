@@ -17,6 +17,7 @@ impl fmt::Display for Type {
     }
 }
 
+impl crate::features::types::Subtyping for Type {}
 impl crate::features::types::BoolType for Type {
     fn bool() -> Self {
         Type::Bool

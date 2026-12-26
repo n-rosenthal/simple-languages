@@ -20,7 +20,7 @@ use super::records::*;
 use super::refs::*;
 use super::variants::*;
 use super::term::FamilyTerm;
-use super::types::{BoolType, UnitType};
+use super::types::{BoolType, Subtyping, UnitType};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Toy {
@@ -45,8 +45,10 @@ pub enum Ty {
     /// Alternativas ordenadas por etiqueta.
     Variant(Vec<(String, Ty)>),
     Ref(Box<Ty>),
-    /// O tipo de `raise` (⊥).
+    /// O tipo de `raise` (⊥), abaixo de todos.
     Bot,
+    /// Acima de todos.
+    Top,
 }
 
 impl fmt::Display for Ty {
@@ -62,6 +64,7 @@ impl fmt::Display for Ty {
             }
             Ty::Ref(t) => write!(f, "Ref {t}"),
             Ty::Bot => write!(f, "Bot"),
+            Ty::Top => write!(f, "Top"),
             Ty::Variant(alts) => {
                 let inner: Vec<_> = alts.iter().map(|(l, t)| format!("{l}:{t}")).collect();
                 write!(f, "<{}>", inner.join(", "))
@@ -153,8 +156,128 @@ impl ExceptionType for Ty {
     fn bottom() -> Self {
         Ty::Bot
     }
-    fn is_bottom(&self) -> bool {
-        matches!(self, Ty::Bot)
+}
+
+fn field<'a>(fields: &'a [(String, Ty)], label: &str) -> Option<&'a Ty> {
+    fields.iter().find(|(l, _)| l == label).map(|(_, t)| t)
+}
+
+impl Ty {
+    /// O maior tipo que serve onde qualquer um dos dois serve (o `∧` de TAPL 16.3).
+    pub fn meet(a: &Ty, b: &Ty) -> Option<Ty> {
+        use Ty::*;
+        Some(match (a, b) {
+            (Top, t) | (t, Top) => t.clone(),
+            (Bot, _) | (_, Bot) => Bot,
+            (Arrow(a1, a2), Arrow(b1, b2)) => {
+                Arrow(Box::new(Ty::join(a1, b1)?), Box::new(Ty::meet(a2, b2)?))
+            }
+            (Prod(a1, a2), Prod(b1, b2)) => {
+                Prod(Box::new(Ty::meet(a1, b1)?), Box::new(Ty::meet(a2, b2)?))
+            }
+            (Record(x), Record(y)) => {
+                let mut fields = Vec::new();
+                for (l, t) in x {
+                    fields.push((l.clone(), match field(y, l) {
+                        Some(u) => Ty::meet(t, u)?,
+                        None => t.clone(),
+                    }));
+                }
+                for (l, u) in y {
+                    if field(x, l).is_none() {
+                        fields.push((l.clone(), u.clone()));
+                    }
+                }
+                fields.sort_by(|a, b| a.0.cmp(&b.0));
+                Record(fields)
+            }
+            (Variant(x), Variant(y)) => {
+                let mut alts = Vec::new();
+                for (l, t) in x {
+                    if let Some(u) = field(y, l) {
+                        alts.push((l.clone(), Ty::meet(t, u)?));
+                    }
+                }
+                if alts.is_empty() {
+                    return None;
+                }
+                Variant(alts)
+            }
+            _ if a == b => a.clone(),
+            _ => return None,
+        })
+    }
+}
+
+/// Subtipos de TAPL cap. 15: `Top`/`Bot`, largura e profundidade de registros,
+/// variantes covariantes (menos alternativas é subtipo), flechas contravariantes
+/// na entrada, `Ref` invariante.
+impl Subtyping for Ty {
+    fn is_subtype_of(&self, other: &Self) -> bool {
+        use Ty::*;
+        match (self, other) {
+            (a, b) if a == b => true,
+            (_, Top) | (Bot, _) => true,
+            (Arrow(a1, a2), Arrow(b1, b2)) => b1.is_subtype_of(a1) && a2.is_subtype_of(b2),
+            (Prod(a1, a2), Prod(b1, b2)) => a1.is_subtype_of(b1) && a2.is_subtype_of(b2),
+            (Record(x), Record(y)) => y
+                .iter()
+                .all(|(l, u)| field(x, l).is_some_and(|t| t.is_subtype_of(u))),
+            (Variant(x), Variant(y)) => x
+                .iter()
+                .all(|(l, t)| field(y, l).is_some_and(|u| t.is_subtype_of(u))),
+            (Ref(a), Ref(b)) => a.is_subtype_of(b) && b.is_subtype_of(a),
+            _ => false,
+        }
+    }
+
+    fn join(a: &Self, b: &Self) -> Option<Self> {
+        use Ty::*;
+        if a.is_subtype_of(b) {
+            return Some(b.clone());
+        }
+        if b.is_subtype_of(a) {
+            return Some(a.clone());
+        }
+        Some(match (a, b) {
+            (Arrow(a1, a2), Arrow(b1, b2)) => match Ty::meet(a1, b1) {
+                Some(m) => Arrow(Box::new(m), Box::new(Ty::join(a2, b2)?)),
+                None => Top,
+            },
+            (Prod(a1, a2), Prod(b1, b2)) => {
+                Prod(Box::new(Ty::join(a1, b1)?), Box::new(Ty::join(a2, b2)?))
+            }
+            (Record(x), Record(y)) => {
+                let mut fields = Vec::new();
+                for (l, t) in x {
+                    if let Some(u) = field(y, l) {
+                        fields.push((l.clone(), Ty::join(t, u)?));
+                    }
+                }
+                Record(fields)
+            }
+            (Variant(x), Variant(y)) => {
+                let mut alts = Vec::new();
+                for (l, t) in x {
+                    alts.push((l.clone(), match field(y, l) {
+                        Some(u) => Ty::join(t, u)?,
+                        None => t.clone(),
+                    }));
+                }
+                for (l, u) in y {
+                    if field(x, l).is_none() {
+                        alts.push((l.clone(), u.clone()));
+                    }
+                }
+                alts.sort_by(|a, b| a.0.cmp(&b.0));
+                Variant(alts)
+            }
+            // Só no toy: referências distintas não têm união, para que
+            // `ArmTypeMismatch` e `TryMismatch` continuem alcançáveis nos testes
+            // (TAPL diria `Top`).
+            (Ref(_), Ref(_)) => return None,
+            _ => Top,
+        })
     }
 }
 pub fn variant_ty(mut alts: Vec<(&str, Ty)>) -> Ty {

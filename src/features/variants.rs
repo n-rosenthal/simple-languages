@@ -38,7 +38,7 @@ pub trait HasVariants<A>: FamilyTerm + Syntax {
 }
 
 /// O que o tipo da linguagem precisa ter para tipar variantes: `<l1:T1, ...>`.
-pub trait VariantType: Clone + PartialEq + fmt::Display {
+pub trait VariantType: Clone + PartialEq + fmt::Display + super::types::Subtyping {
     /// As alternativas na ordem do texto, se este é um tipo variante.
     fn alternatives(&self) -> Option<&[(String, Self)]>;
 }
@@ -346,7 +346,7 @@ where
                     vec![],
                 ));
             };
-            if *expected != inner.conclusion.ty {
+            if !inner.conclusion.ty.is_subtype_of(expected) {
                 return Err(Located::at(
                     VariantTypeError::PayloadMismatch {
                         label: label.clone(),
@@ -395,21 +395,23 @@ where
                 }
                 let inner = ctx.extend(binder.clone(), payload_ty.clone());
                 let body = sub(&inner, body).map_err(|e| e.under(0).under(index))?;
-                match &result {
-                    None => result = Some((label.clone(), body.conclusion.ty.clone())),
-                    Some((_, expected)) if *expected != body.conclusion.ty => {
-                        return Err(Located::at(
-                            VariantTypeError::ArmTypeMismatch {
-                                label: label.clone(),
-                                expected: expected.clone(),
-                                found: body.conclusion.ty.clone(),
-                            }
-                            .into(),
-                            vec![index],
-                        ))
-                    }
-                    Some(_) => {}
-                }
+                result = Some(match result.take() {
+                    None => (label.clone(), body.conclusion.ty.clone()),
+                    Some((first, expected)) => match Ty::join(&expected, &body.conclusion.ty) {
+                        Some(ty) => (first, ty),
+                        None => {
+                            return Err(Located::at(
+                                VariantTypeError::ArmTypeMismatch {
+                                    label: label.clone(),
+                                    expected,
+                                    found: body.conclusion.ty.clone(),
+                                }
+                                .into(),
+                                vec![index],
+                            ))
+                        }
+                    },
+                });
                 premises.push(body);
             }
             if let Some((label, _)) = alternatives.iter().find(|(l, _)| !seen.contains(l)) {
@@ -609,7 +611,7 @@ mod tests {
         let e = type_of(&extra).unwrap_err();
         assert!(matches!(e.error, TFailure::Variant(VariantTypeError::UnknownArm { .. })));
 
-        let mismatch = case(none(), vec![arm("none", "u", fls()), arm("some", "b", unit())]);
+        let mismatch = case(none(), vec![arm("none", "u", new_ref(tru())), arm("some", "b", new_ref(unit()))]);
         let e = type_of(&mismatch).unwrap_err();
         assert_eq!(e.path, vec![2]);
         assert!(matches!(e.error, TFailure::Variant(VariantTypeError::ArmTypeMismatch { .. })));

@@ -193,7 +193,7 @@ where
 
             for i in order.visit(3) {
                 let derivation = sub(children[i]).map_err(|e| e.under(i))?;
-                if i == 0 && !Ty::fits(&derivation.conclusion.ty, &Ty::bool()) {
+                if i == 0 && !derivation.conclusion.ty.is_subtype_of(&Ty::bool()) {
                     return Err(Located::at(
 TypeError::InvalidCondition { found: derivation.conclusion.ty }.into(),
                         vec![0],
@@ -206,7 +206,7 @@ TypeError::InvalidCondition { found: derivation.conclusion.ty }.into(),
                 unreachable!("every child was visited")
             };
 
-            if then_branch.conclusion.ty != else_branch.conclusion.ty {
+            let Some(ty) = Ty::join(&then_branch.conclusion.ty, &else_branch.conclusion.ty) else {
                 return Err(Located::at(
 TypeError::BranchTypeMismatch {
                         then_type: then_branch.conclusion.ty,
@@ -214,9 +214,7 @@ TypeError::BranchTypeMismatch {
                     }.into(),
                     vec![2],
                 ));
-            }
-
-            let ty = then_branch.conclusion.ty.clone();
+            };
             Ok(Derivation::node(
                 closed(ty),
                 BoolTypingRule::If.into(),
@@ -485,6 +483,7 @@ mod tests {
             write!(f, "Bool")
         }
     }
+    impl crate::features::types::Subtyping for Ty {}
     impl BoolType for Ty {
         fn bool() -> Self {
             Ty::Bool

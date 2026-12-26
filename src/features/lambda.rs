@@ -453,7 +453,7 @@ pub fn type_lambda<T, Ty, R, E>(
 ) -> Result<TypingDer<T, Ty, R>, Located<E>>
 where
     T: HasLambda<Ty>,
-    Ty: ArrowType,
+    Ty: ArrowType + super::types::Subtyping,
     R: Rule + From<LamTypingRule>,
     E: From<LambdaTypeError<Ty>>,
 {
@@ -492,7 +492,7 @@ where
                     ))
                 }
             };
-            if from != arg_derivation.conclusion.ty {
+            if !arg_derivation.conclusion.ty.is_subtype_of(&from) {
                 return Err(Located::at(
                     LambdaTypeError::ArgumentMismatch {
                         expected: from,

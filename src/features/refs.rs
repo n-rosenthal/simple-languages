@@ -82,7 +82,7 @@ pub trait HasRefs: FamilyTerm {
 }
 
 /// O que o tipo da linguagem precisa ter para tipar referências: `Ref T`.
-pub trait RefType: Clone + PartialEq + fmt::Display {
+pub trait RefType: Clone + PartialEq + fmt::Display + super::types::Subtyping {
     fn reference(target: Self) -> Self;
     fn as_ref_type(&self) -> Option<&Self>;
 }
@@ -370,7 +370,7 @@ where
                     vec![0],
                 ));
             };
-            if *expected != value.conclusion.ty {
+            if !value.conclusion.ty.is_subtype_of(expected) {
                 return Err(Located::at(
                     RefTypeError::AssignMismatch { expected: expected.clone(), found: value.conclusion.ty.clone() }
                         .into(),

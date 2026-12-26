@@ -348,6 +348,7 @@ mod tests {
             }
         }
     }
+    impl crate::features::types::Subtyping for Ty {}
     impl BoolType for Ty {
         fn bool() -> Self {
             Ty::Bool

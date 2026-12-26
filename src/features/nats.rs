@@ -233,7 +233,7 @@ where
     let closed = |ty| Typed::new(ctx.clone(), term.clone(), ty);
     let mut unary = |operand: &T, operator, rule: NatTypingRule, result: Ty| {
         let inner = sub(operand).map_err(|e| e.under(0))?;
-        if !Ty::fits(&inner.conclusion.ty, &Ty::nat()) {
+        if !inner.conclusion.ty.is_subtype_of(&Ty::nat()) {
             return Err(Located::at(
 TypeError::ExpectedNat { operator, found: inner.conclusion.ty }.into(),
                 vec![0],
@@ -609,6 +609,7 @@ mod tests {
             write!(f, "{self:?}")
         }
     }
+    impl crate::features::types::Subtyping for Ty {}
     impl BoolType for Ty {
         fn bool() -> Self {
             Ty::Bool

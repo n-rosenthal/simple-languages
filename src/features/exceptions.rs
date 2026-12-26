@@ -14,10 +14,9 @@
 //! `try` o captura ([`Uncaught`]).
 //!
 //! **Tipos.** `raise t : ⊥` para qualquer `t` bem tipado; o `try` une os tipos do
-//! corpo e do tratador com [`ExceptionType::join`]. Sem subtipos, `⊥` só une com o
-//! próprio `⊥` ou com o outro lado; quem tiver subtipos sobrescreve `join`. Os
-//! outros fragmentos ainda comparam tipos por igualdade, então um `raise` só
-//! tipa dentro de um `try` ou onde o tipo `⊥` é aceito.
+//! corpo e do tratador com [`Subtyping::join`]: é a política de subtipos da
+//! linguagem que põe `⊥` abaixo de todos os tipos. Com a política padrão
+//! (igualdade), um `raise` só tipa onde o tipo `⊥` é aceito.
 
 use std::fmt;
 
@@ -41,22 +40,12 @@ pub trait HasExceptions: FamilyTerm {
     fn as_exceptions(&self) -> Option<&Exceptions<Self>>;
 }
 
-/// O que o tipo da linguagem precisa ter para tipar exceções.
-pub trait ExceptionType: Clone + PartialEq + fmt::Display {
+/// O que o tipo da linguagem precisa ter para tipar exceções. `raise` tem o tipo
+/// `⊥`, que a política de subtipos deve pôr abaixo de todos; o `try` une corpo e
+/// tratador com `Subtyping::join`.
+pub trait ExceptionType: Clone + PartialEq + fmt::Display + super::types::Subtyping {
     /// O tipo de `raise t` (`⊥`).
     fn bottom() -> Self;
-    fn is_bottom(&self) -> bool;
-    /// O tipo de um termo que pode ter qualquer um dos dois tipos (o `try`).
-    /// Sem subtipos: o mesmo tipo, ou um lado `⊥`.
-    fn join(a: &Self, b: &Self) -> Option<Self> {
-        if a == b || b.is_bottom() {
-            Some(a.clone())
-        } else if a.is_bottom() {
-            Some(b.clone())
-        } else {
-            None
-        }
-    }
 }
 
 /// Um erro de avaliação que sabe dizer se é uma exceção levantada.
@@ -443,7 +432,7 @@ mod tests {
 
     #[test]
     fn try_with_incompatible_branches_is_located_at_the_handler() {
-        let e = type_of(&try_catch(tru(), unit())).unwrap_err();
+        let e = type_of(&try_catch(new_ref(tru()), new_ref(unit()))).unwrap_err();
         assert_eq!(e.path, vec![1]);
         assert!(matches!(e.error, TFailure::Exception(ExceptionTypeError::TryMismatch { .. })));
     }
