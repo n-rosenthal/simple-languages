@@ -15,6 +15,7 @@ use super::core::{EvalError, TypeError, TypingDer, ValueRule};
 use super::lambda::*;
 use super::lets::*;
 use super::pairs::*;
+use super::exceptions::*;
 use super::records::*;
 use super::refs::*;
 use super::variants::*;
@@ -30,6 +31,7 @@ pub enum Toy {
     Rec(Records<Toy>),
     Var(Variants<Toy, Ty>),
     Ref(Refs<Toy>),
+    Exc(Exceptions<Toy>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +45,8 @@ pub enum Ty {
     /// Alternativas ordenadas por etiqueta.
     Variant(Vec<(String, Ty)>),
     Ref(Box<Ty>),
+    /// O tipo de `raise` (⊥).
+    Bot,
 }
 
 impl fmt::Display for Ty {
@@ -57,6 +61,7 @@ impl fmt::Display for Ty {
                 write!(f, "{{{}}}", inner.join(", "))
             }
             Ty::Ref(t) => write!(f, "Ref {t}"),
+            Ty::Bot => write!(f, "Bot"),
             Ty::Variant(alts) => {
                 let inner: Vec<_> = alts.iter().map(|(l, t)| format!("{l}:{t}")).collect();
                 write!(f, "<{}>", inner.join(", "))
@@ -144,6 +149,14 @@ impl RefType for Ty {
         }
     }
 }
+impl ExceptionType for Ty {
+    fn bottom() -> Self {
+        Ty::Bot
+    }
+    fn is_bottom(&self) -> bool {
+        matches!(self, Ty::Bot)
+    }
+}
 pub fn variant_ty(mut alts: Vec<(&str, Ty)>) -> Ty {
     alts.sort_by(|a, b| a.0.cmp(b.0));
     Ty::Variant(alts.into_iter().map(|(l, t)| (l.to_string(), t)).collect())
@@ -200,6 +213,12 @@ pub fn assign(target: Toy, value: Toy) -> Toy {
 pub fn loc(n: usize) -> Toy {
     Toy::Ref(Refs::Loc(n))
 }
+pub fn raise(t: Toy) -> Toy {
+    Toy::Exc(Exceptions::Raise(Box::new(t)))
+}
+pub fn try_catch(body: Toy, handler: Toy) -> Toy {
+    Toy::Exc(Exceptions::Try { body: Box::new(body), handler: Box::new(handler) })
+}
 pub fn tag(label: &str, payload: Toy, ty: Ty) -> Toy {
     Toy::Var(Variants::Tag { label: label.into(), payload: Box::new(payload), ann: ty })
 }
@@ -222,6 +241,7 @@ impl fmt::Display for Toy {
             Self::Rec(n) => fmt_records(n, f),
             Self::Var(n) => fmt_variants(n, f),
             Self::Ref(n) => fmt_refs(n, f),
+            Self::Exc(n) => fmt_exceptions(n, f),
         }
     }
 }
@@ -235,6 +255,7 @@ impl ToLatex for Toy {
             Self::Rec(n) => latex_records(n),
             Self::Var(n) => latex_variants(n),
             Self::Ref(n) => latex_refs(n),
+            Self::Exc(n) => latex_exceptions(n),
         }
     }
 }
@@ -251,6 +272,7 @@ impl FamilyTerm for Toy {
             Self::Var(Variants::Tag { payload, .. }) => payload.is_value(),
             Self::Var(_) => false,
             Self::Ref(n) => matches!(n, Refs::Loc(_)),
+            Self::Exc(_) => false,
         }
     }
     fn is_atom(&self) -> bool {
@@ -270,6 +292,7 @@ impl FamilyTerm for Toy {
             self,
             Self::Lam(Lambda::Abs { .. }) | Self::Bool(Bools::If(..)) | Self::Let(Lets::Let { .. })
                 | Self::Var(Variants::Case { .. } | Variants::Arm { .. })
+                | Self::Exc(_)
         )
     }
 }
@@ -353,6 +376,17 @@ impl HasRefs for Toy {
         Self::Let(Lets::Unit)
     }
 }
+impl HasExceptions for Toy {
+    fn from_exceptions(node: Exceptions<Self>) -> Self {
+        Self::Exc(node)
+    }
+    fn as_exceptions(&self) -> Option<&Exceptions<Self>> {
+        match self {
+            Self::Exc(n) => Some(n),
+            _ => None,
+        }
+    }
+}
 impl Syntax for Toy {
     fn as_var(&self) -> Option<&str> {
         match self {
@@ -372,6 +406,7 @@ impl Syntax for Toy {
             Self::Rec(n) => children_records(n),
             Self::Var(n) => children_variants(n),
             Self::Ref(n) => children_refs(n),
+            Self::Exc(n) => children_exceptions(n),
         }
     }
     fn binder(&self) -> Option<Binder<'_>> {
@@ -391,6 +426,7 @@ impl Syntax for Toy {
             Self::Rec(n) => rebuild_records(n, children),
             Self::Var(n) => rebuild_variants(n, binder, children),
             Self::Ref(n) => rebuild_refs(n, children),
+            Self::Exc(n) => rebuild_exceptions(n, children),
         }
     }
     fn same_node(&self, other: &Self) -> bool {
@@ -402,6 +438,7 @@ impl Syntax for Toy {
             (Self::Rec(a), Self::Rec(b)) => same_node_records(a, b),
             (Self::Var(a), Self::Var(b)) => same_node_variants(a, b),
             (Self::Ref(a), Self::Ref(b)) => same_node_refs(a, b),
+            (Self::Exc(a), Self::Exc(b)) => same_node_exceptions(a, b),
             _ => false,
         }
     }
@@ -412,19 +449,19 @@ impl Syntax for Toy {
 crate::compose_rules! {
     pub enum StepRule {
         Let(LetStepRule), Lam(ByValueRule), Bool(BoolStepRule), Pair(PairStepRule), Rec(RecordStepRule),
-        Var(VariantStepRule), Ref(RefStepRule)
+        Var(VariantStepRule), Ref(RefStepRule), Exc(ExceptionStepRule)
     }
 }
 crate::compose_rules! {
     pub enum EvalRule {
         Let(LetEvalRule), Lam(LamEvalRule), Value(ValueRule), Bool(BoolEvalRule),
-        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule)
+        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule), Exc(ExceptionEvalRule)
     }
 }
 crate::compose_rules! {
     pub enum TypingRule {
         Let(LetTypingRule), Lam(LamTypingRule), Bool(BoolTypingRule),
-        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule)
+        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule), Exc(ExceptionTypingRule)
     }
 }
 
@@ -436,21 +473,41 @@ pub fn step(t: &Toy) -> Option<(StepRule, Toy, Path)> {
 
 /// O mesmo passo, sobre um armazenamento que ele pode ler e alterar.
 pub fn step_in(t: &Toy, store: &mut Store<Toy>) -> Option<(StepRule, Toy, Path)> {
-    if let Toy::Ref(n) = t {
-        return step_refs(n, store, &mut |s, st| step_in(s, st).map(|(_, next, path)| (next, path)))
-            .map(|(r, t, p)| (r.into(), t, p));
-    }
-    let mut sub = |s: &Toy| step_in(s, store).map(|(_, next, path)| (next, path));
-    match t {
-        Toy::Let(n) => step_lets(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
-        Toy::Bool(n) => step_bools(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
-        Toy::Lam(n) => step_lambda(n, Strategy::Value { left_first: true }, &mut sub)
-            .map(|(s, t, p)| (ByValueRule::of(s).into(), t, p)),
-        Toy::Pair(n) => step_pairs(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
-        Toy::Rec(n) => step_records(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
-        Toy::Var(n) => step_variants(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
-        Toy::Ref(_) => unreachable!("handled above"),
-    }
+    // Um filho que levantou deixa o fragmento sem passo; a propagação é daqui.
+    let mut raised: Option<Toy> = None;
+    let result = if let Toy::Ref(n) = t {
+        step_refs(n, store, &mut |s, st| match raised_value(s) {
+            Some(v) => {
+                raised = Some(v.clone());
+                None
+            }
+            None => step_in(s, st).map(|(_, next, path)| (next, path)),
+        })
+        .map(|(r, t, p)| (r.into(), t, p))
+    } else {
+        let mut sub = |s: &Toy| match raised_value(s) {
+            Some(v) => {
+                raised = Some(v.clone());
+                None
+            }
+            None => step_in(s, store).map(|(_, next, path)| (next, path)),
+        };
+        match t {
+            Toy::Let(n) => step_lets(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Toy::Bool(n) => step_bools(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Toy::Lam(n) => step_lambda(n, Strategy::Value { left_first: true }, &mut sub)
+                .map(|(s, t, p)| (ByValueRule::of(s).into(), t, p)),
+            Toy::Pair(n) => step_pairs(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Toy::Rec(n) => step_records(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Toy::Var(n) => step_variants(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Toy::Exc(n) => step_exceptions(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Toy::Ref(_) => unreachable!("handled above"),
+        }
+    };
+    result.or_else(|| raised.map(|v| {
+        let (r, t, p) = propagate(v);
+        (r.into(), t, p)
+    }))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -461,6 +518,7 @@ pub enum Failure {
     Record(RecordEvalError<Toy>),
     Variant(VariantEvalError<Toy>),
     Ref(RefEvalError<Toy>),
+    Exception(ExceptionEvalError<Toy>),
 }
 impl From<LambdaEvalError<Toy>> for Failure {
     fn from(e: LambdaEvalError<Toy>) -> Self {
@@ -475,6 +533,19 @@ impl From<EvalError<Toy>> for Failure {
 impl From<PairEvalError<Toy>> for Failure {
     fn from(e: PairEvalError<Toy>) -> Self {
         Self::Pair(e)
+    }
+}
+impl From<ExceptionEvalError<Toy>> for Failure {
+    fn from(e: ExceptionEvalError<Toy>) -> Self {
+        Self::Exception(e)
+    }
+}
+impl Uncaught<Toy> for Failure {
+    fn raised(&self) -> Option<&Toy> {
+        match self {
+            Self::Exception(ExceptionEvalError::Raised { value }) => Some(value),
+            _ => None,
+        }
     }
 }
 impl From<RefEvalError<Toy>> for Failure {
@@ -511,6 +582,7 @@ pub fn eval_in(t: &Toy, store: &mut Store<Toy>) -> Result<Evaluation, Located<Fa
         Toy::Pair(n) => eval_pairs(t, n, &mut sub),
         Toy::Rec(n) => eval_records(t, n, &mut sub),
         Toy::Var(n) => eval_variants(t, n, &mut sub),
+        Toy::Exc(n) => eval_exceptions(t, n, &mut sub),
         Toy::Ref(_) => unreachable!("handled above"),
     }
 }
@@ -523,6 +595,7 @@ pub enum TFailure {
     Record(RecordTypeError<Ty>),
     Variant(VariantTypeError<Ty>),
     Ref(RefTypeError<Ty>),
+    Exception(ExceptionTypeError<Ty>),
 }
 impl From<LambdaTypeError<Ty>> for TFailure {
     fn from(e: LambdaTypeError<Ty>) -> Self {
@@ -537,6 +610,11 @@ impl From<TypeError<Ty>> for TFailure {
 impl From<PairTypeError<Ty>> for TFailure {
     fn from(e: PairTypeError<Ty>) -> Self {
         Self::Pair(e)
+    }
+}
+impl From<ExceptionTypeError<Ty>> for TFailure {
+    fn from(e: ExceptionTypeError<Ty>) -> Self {
+        Self::Exception(e)
     }
 }
 impl From<RefTypeError<Ty>> for TFailure {
@@ -570,6 +648,7 @@ pub fn typ_in(ctx: &Context<Ty>, sigma: &[Ty], t: &Toy) -> Result<Typing, Locate
         Toy::Pair(n) => type_pairs(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Toy::Rec(n) => type_records(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Toy::Var(n) => type_variants(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Toy::Exc(n) => type_exceptions(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Toy::Ref(n) => type_refs(t, ctx, sigma, n, &mut |c, s| typ_in(c, sigma, s)),
     }
 }

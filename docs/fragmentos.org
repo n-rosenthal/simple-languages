@@ -235,3 +235,10 @@ Fragmento =Refs<T>= (TAPL cap. 13): =Ref=, =Deref=, =Assign= e =Loc= (=@n=, só 
 - Tipagem: =type_refs= recebe =Σ= (=&[Ty]=, o tipo de cada endereço), usado só em =T-Loc=. =Ty= precisa de =RefType= e =UnitType=; o termo precisa de =HasRefs::unit()= (resultado de =:==).
 - Ordem: o alvo de =:== avalia antes do valor. Um endereço que não está no armazenamento trava o passo pequeno e é erro (=DanglingLoc=) no natural.
 - Limite: a conclusão natural é =t ⇓ v=; o armazenamento final não está nela. Sem parser e sem compilação.
+
+* Exceções
+Fragmento =Exceptions<T>= (TAPL cap. 14): =Raise(t)= e =Try { body, handler }=, com a forma do =stlc-ext= (=raise t=, =try t catch t=; o tratador substitui o =try= e o valor levantado é descartado).
+- *A propagação é escrita uma vez.* No passo pequeno, =raise v= (=v= valor) é um termo travado. A linguagem usa =raised_value= na recursão =sub= que entrega a cada fragmento: se um filho levantou e o fragmento não achou passo, o termo inteiro vira =raise v= (=propagate=, regra =E-Propagate=). Nenhum fragmento tem regras =E-AppRaise= nem =E-IfRaise=: a ordem de avaliação de cada um decide qual filho é visto (o ramo morto de um =if= nunca propaga).
+- No passo grande o =raise= é o erro =Raised=, localizado no =raise=; ele sobe como qualquer erro e só o =try= o captura (=Uncaught::raised=). Outros erros não são capturados.
+- Tipos: =raise t : ⊥= (=ExceptionType::bottom=). O =try= une corpo e tratador com =ExceptionType::join=: o mesmo tipo, ou um lado =⊥=. É o gancho dos subtipos: quem os tiver sobrescreve =join=.
+- Limite: =if=, =case= e outros ainda comparam tipos por igualdade, então um =raise= num ramo de =if= só tipa depois que a política de subtipos chegar a eles.
