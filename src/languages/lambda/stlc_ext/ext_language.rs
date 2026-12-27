@@ -1,13 +1,12 @@
-use std::collections::BTreeMap;
-
 use crate::backbone::runtime::driver::{Command, Runner};
 use crate::backbone::runtime::interpreter::{Interpreter, Reply, ReplyKind};
 use crate::backbone::runtime::language::{AxisValue, Example, Syntax};
-use crate::languages::lambda::stlc_ext::ext_bridge::check_and_eval_ext;
-use crate::languages::lambda::stlc_ext::ext_syntax::parse_ext_source;
-use crate::languages::lambda::stlc_ext::extensions::{
-    type_check_ext, ExtEvalResult, ExtStore, ExtType, EXT_EXAMPLES,
+use crate::languages::lambda::stlc_ext::semantics::{
+    check_and_eval, ExtStore, Outcome,
 };
+use crate::languages::lambda::stlc_ext::syntax::parse_ext_source;
+use crate::languages::lambda::stlc_ext::term::Ty;
+use crate::languages::lambda::stlc_ext::EXAMPLES;
 
 const EXT_AXES: &[AxisValue] = &[
     AxisValue::new("representation", "named"),
@@ -32,15 +31,28 @@ fn extract_ext_rhs(stmt: &str) -> &str {
 pub struct StlcExt;
 
 impl StlcExt {
-    pub fn run_source(source: &str, fuel: usize) -> Result<(ExtType, ExtEvalResult), String> {
+    /// Tipo e resultado, com um armazenamento novo.
+    pub fn run_source(source: &str, fuel: usize) -> Result<(Ty, Outcome), String> {
+        let term = parse_ext_source(source)?;
+        check_and_eval(&term, &mut ExtStore::new(), fuel)
+    }
+
+    /// O texto de uma execução: tipo, resultado e, se houve alocação, o armazenamento.
+    pub fn run_text(source: &str, fuel: usize) -> Result<String, String> {
         let term = parse_ext_source(source)?;
         let mut store = ExtStore::new();
-        let _ = type_check_ext(&term, &BTreeMap::new(), vec![]).map_err(|e| e.formatted())?;
-        check_and_eval_ext(&term, &mut store, fuel)
+        let (ty, outcome) = check_and_eval(&term, &mut store, fuel)?;
+        let mut text = format!("type: {ty}\nresult: {outcome}");
+        if !store.is_empty() {
+            let cells: Vec<String> =
+                store.cells().iter().enumerate().map(|(i, v)| format!("@{i} = {v}")).collect();
+            text.push_str(&format!("\nstore: {}", cells.join(", ")));
+        }
+        Ok(text)
     }
 
     pub fn catalog_examples() -> &'static [Example] {
-        EXT_EXAMPLES
+        EXAMPLES
     }
 
     pub fn syntax_spec() -> &'static [Syntax] {
@@ -49,7 +61,8 @@ impl StlcExt {
                 title: "termos estendidos",
                 meta: "t",
                 productions: &[
-                    r"\mathsf{unit}",
+                    r"\mathsf{unit}\ |\ x\ |\ \mathsf{true}\ |\ \mathsf{false}",
+                    r"\lambda x{:}T.\ t\ |\ t_1\ t_2\ |\ \mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3",
                     r"\mathsf{let}\ x = t_1\ \mathsf{in}\ t_2",
                     r"(t_1, t_2)\ |\ t.1\ |\ t.2",
                     r"\{\ell_i = t_i\}\ |\ t.\ell",
@@ -77,6 +90,10 @@ impl StlcExt {
     pub const fn axes() -> &'static [AxisValue] {
         EXT_AXES
     }
+}
+
+fn json_escape(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
 }
 
 fn make_reply(kind: ReplyKind, text: impl Into<String>, quit: bool) -> Reply {
@@ -108,18 +125,19 @@ impl Runner for StlcExtRunner {
     }
 
     fn run(&self, _command: Command, source: &str) -> Result<String, String> {
-        let (ty, res) = StlcExt::run_source(source, 256)?;
-        Ok(format!("type: {ty:?}\nresult: {res:?}"))
+        StlcExt::run_text(source, 256)
     }
 
     fn report(&self, source: &str) -> String {
         match StlcExt::run_source(source, 256) {
             Ok((ty, res)) => format!(
-                r#"{{"language":"stlc-ext","family":{{"id":"lambda","title":"Simply Typed Lambda Calculus"}},"ok":true,"type":"{ty:?}","result":"{res:?}"}}"#
+                r#"{{"language":"stlc-ext","family":{{"id":"lambda","title":"Simply Typed Lambda Calculus"}},"ok":true,"type":"{}","result":"{}"}}"#,
+                json_escape(&ty.to_string()),
+                json_escape(&res.to_string())
             ),
             Err(err) => format!(
                 r#"{{"language":"stlc-ext","family":{{"id":"lambda","title":"Simply Typed Lambda Calculus"}},"ok":false,"error":"{}"}}"#,
-                err.replace('"', "\\\"")
+                json_escape(&err)
             ),
         }
     }
@@ -229,8 +247,8 @@ impl Interpreter for StlcExtSession {
                     continue;
                 }
                 let rhs = extract_ext_rhs(s);
-                match StlcExt::run_source(rhs, self.fuel) {
-                    Ok((ty, res)) => outputs.push(format!("type: {ty:?}\nresult: {res:?}")),
+                match StlcExt::run_text(rhs, self.fuel) {
+                    Ok(text) => outputs.push(text),
                     Err(err) => {
                         return make_reply(
                             ReplyKind::Output,
@@ -252,8 +270,8 @@ impl Interpreter for StlcExtSession {
                 continue;
             }
             let rhs = extract_ext_rhs(s);
-            match StlcExt::run_source(rhs, self.fuel) {
-                Ok((ty, res)) => outputs.push(format!("type: {ty:?}\nresult: {res:?}")),
+            match StlcExt::run_text(rhs, self.fuel) {
+                Ok(text) => outputs.push(text),
                 Err(err) => return make_reply(ReplyKind::Error, err, false),
             }
         }

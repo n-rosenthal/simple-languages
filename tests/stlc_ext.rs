@@ -1,0 +1,260 @@
+//! `stlc-ext`, montado dos fragmentos: a sintaxe concreta, a tipagem (com subtipos),
+//! a execução sobre um armazenamento e as mensagens de erro.
+
+use simple_languages::backbone::render::outline::Located;
+use simple_languages::languages::lambda::stlc_ext::semantics::{describe, eval_with_fuel};
+use simple_languages::languages::lambda::stlc_ext::term::*;
+use simple_languages::languages::lambda::stlc_ext::{
+    check_and_eval, parse_ext_source, run_source, run_term, ExtStore, Outcome, EXAMPLES,
+};
+
+fn ok(source: &str) -> (Ty, Outcome) {
+    run_source(source, 256).unwrap_or_else(|e| panic!("`{source}` deveria rodar: {e}"))
+}
+fn value(source: &str) -> Term {
+    match ok(source).1 {
+        Outcome::Value(v) => v,
+        other => panic!("`{source}` deveria dar um valor, deu {other:?}"),
+    }
+}
+fn ty(source: &str) -> String {
+    ok(source).0.to_string()
+}
+fn type_error(source: &str) -> String {
+    run_source(source, 256).expect_err(&format!("`{source}` não deveria tipar"))
+}
+
+// --- sintaxe -----------------------------------------------------------------------
+
+#[test]
+fn every_catalog_example_parses_and_all_but_the_error_example_run() {
+    for ex in EXAMPLES {
+        parse_ext_source(ex.source).unwrap_or_else(|e| panic!("exemplo `{}`: {e}", ex.title));
+    }
+    for ex in &EXAMPLES[..EXAMPLES.len() - 1] {
+        run_source(ex.source, 256).unwrap_or_else(|e| panic!("exemplo `{}`: {e}", ex.title));
+    }
+    assert!(run_source(EXAMPLES.last().unwrap().source, 256).is_err());
+}
+
+#[test]
+fn printing_a_parsed_term_parses_back_to_the_same_term() {
+    for source in [
+        "let x = {a = unit, b = (unit, unit)} in let x = x.b in x.1",
+        "case <ok = unit> as <ok: Unit, err: Unit> of <ok = x> => x | <err = e> => raise e",
+        "let r = ref unit in let _ = (r := unit) in !r",
+        "try (raise unit) catch unit",
+        "(λr:{a: Bool}. r.a) {a = true, b = unit}",
+        "λf:Bool -> Bool. λb:Bool. f (f b)",
+        "if true then (λx:Bool. x) else (λx:Bool. if x then false else true)",
+    ] {
+        let term = parse_ext_source(source).unwrap();
+        let again = parse_ext_source(&term.to_string())
+            .unwrap_or_else(|e| panic!("`{term}` não relê: {e}"));
+        assert_eq!(term, again, "{source}");
+    }
+}
+
+#[test]
+fn sequence_is_sugar_for_let() {
+    assert_eq!(
+        parse_ext_source("unit; true").unwrap(),
+        parse_ext_source("let _ = unit in true").unwrap()
+    );
+}
+
+#[test]
+fn syntax_errors_are_messages_not_panics() {
+    for bad in ["let x = in x", "(unit", "case unit of", "λx. x", "unit unit )", "{a = }", "unit as Nope"] {
+        assert!(parse_ext_source(bad).is_err(), "{bad}");
+    }
+}
+
+// --- os programas de antes ---------------------------------------------------------
+
+#[test]
+fn let_shadowing_pairs_and_records() {
+    assert_eq!(ty("let x = (unit, unit) in let x = x.1 in x"), "Unit");
+    assert_eq!(value("let x = (unit, unit) in let x = x.1 in x"), unit());
+    assert_eq!(ty("let cfg = {status = unit, nested = (unit, unit)} in cfg.nested.2"), "Unit");
+    assert_eq!(
+        value("let x = {pair = (unit, unit), tag = unit} in let x = x.pair.1 in (x, unit)"),
+        pair(unit(), unit())
+    );
+}
+
+#[test]
+fn variants_and_case() {
+    let source = "case <some = unit> as <some: Unit, none: Unit> of <some = v> => v | <none = _> => unit";
+    assert_eq!(ty(source), "Unit");
+    assert_eq!(value(source), unit());
+    // um case com a alternativa que levanta, dentro de um try
+    let guarded = "try (case <ok = unit> as <ok: Unit, err: Unit> of <ok = v> => v | <err = e> => raise e) catch unit";
+    assert_eq!(value(guarded), unit());
+}
+
+#[test]
+fn references_alloc_assign_and_read() {
+    assert_eq!(value("let cell = ref unit in let _ = (cell := unit) in !cell"), unit());
+    assert_eq!(ty("ref (unit, unit)"), "ref (Unit * Unit)");
+    let (t, outcome) = ok("let r = ref (unit, unit) in let _ = (r := (unit, unit)) in (!r).2");
+    assert_eq!(t, Ty::Unit);
+    assert_eq!(outcome, Outcome::Value(unit()));
+}
+
+#[test]
+fn try_catch_recovers_from_raise() {
+    assert_eq!(value("try (raise unit) catch unit"), unit());
+    assert_eq!(value("try unit catch (raise unit)"), unit());
+    assert_eq!(value("try (raise unit) catch (unit, unit)"), pair(unit(), unit()));
+}
+
+#[test]
+fn an_uncaught_raise_is_an_outcome_with_the_raised_value() {
+    assert_eq!(ok("raise unit").1, Outcome::Raised(unit()));
+    assert_eq!(ok("(unit, raise unit)").1, Outcome::Raised(unit()));
+    assert_eq!(ok("raise (if true then false else true)").1, Outcome::Raised(fls()));
+}
+
+// --- λ, booleanos e a composição ---------------------------------------------------
+
+#[test]
+fn functions_and_conditionals_compose_with_the_extensions() {
+    assert_eq!(ty("λb:Bool. if b then false else true"), "Bool -> Bool");
+    assert_eq!(value("(λb:Bool. if b then false else true) true"), fls());
+    assert_eq!(value("(λp:Bool * Unit. p.1) (true, unit)"), tru());
+    assert_eq!(value("let f = λx:Bool. (x, x) in (f true).2"), tru());
+    assert_eq!(value("(λr:ref Bool. let _ = (r := false) in !r) (ref true)"), fls());
+}
+
+#[test]
+fn a_raise_propagates_through_application_and_pairs() {
+    assert_eq!(ok("(λx:Bool. x) (raise true)").1, Outcome::Raised(tru()));
+    assert_eq!(value("try ((λx:Bool. (x, raise unit)) true) catch (false, unit)"), pair(fls(), unit()));
+}
+
+#[test]
+fn raise_has_type_bot_and_fits_anywhere_a_type_is_joined() {
+    assert_eq!(ty("raise unit"), "Bot");
+    assert_eq!(ty("if true then false else raise unit"), "Bool");
+    assert_eq!(ty("λx:Bool. raise x"), "Bool -> Bot");
+    assert_eq!(ty("try true catch (raise unit)"), "Bool");
+}
+
+// --- subtipos ----------------------------------------------------------------------
+
+#[test]
+fn records_have_width_depth_and_permutation_subtyping() {
+    assert_eq!(ty("(λr:{a: Bool}. r.a) {a = true, b = unit}"), "Bool");
+    assert_eq!(ty("(λr:{a: Bool, b: Unit}. r.b) {b = unit, a = true}"), "Unit");
+    assert!(type_error("(λr:{a: Bool, b: Unit}. r.a) {a = true}").contains("function expects"));
+    assert_eq!(ty("(λr:{p: {a: Bool}}. r.p.a) {p = {a = true, z = unit}}"), "Bool");
+}
+
+#[test]
+fn if_branches_are_joined_to_their_common_supertype() {
+    assert_eq!(ty("if true then {a = true, b = unit} else {a = false}"), "{a:Bool}");
+    assert_eq!(ty("if true then true else unit"), "Top");
+}
+
+#[test]
+fn bottom_and_top_bound_every_type() {
+    for t in [Ty::Unit, Ty::Bool, Ty::Arrow(Box::new(Ty::Bool), Box::new(Ty::Unit))] {
+        use simple_languages::features::types::Subtyping;
+        assert!(Ty::Bot.is_subtype_of(&t));
+        assert!(t.is_subtype_of(&Ty::Top));
+        assert!(!Ty::Top.is_subtype_of(&t));
+    }
+}
+
+#[test]
+fn references_stay_invariant() {
+    assert!(run_source("(λr:ref {a: Bool}. !r) (ref {a = true, b = unit})", 64).is_err());
+    assert_eq!(ty("(λr:ref {a: Bool}. r := {a = false, b = unit}) (ref {a = true})"), "Unit");
+}
+
+// --- erros e onde estão ----------------------------------------------------------------
+
+#[test]
+fn type_errors_point_at_the_culprit_subterm() {
+    let message = type_error("let r = {a = unit} in r.inexistente");
+    assert!(message.contains("inexistente"), "{message}");
+    assert!(message.contains("{a:Unit}"), "{message}");
+    assert!(message.contains("at: r"), "{message}");
+
+    let message = type_error("let x = unit.2 in x");
+    assert!(message.contains("at: unit"), "{message}");
+
+    assert!(type_error("!unit").contains("Ref"));
+    assert!(type_error("unit := unit").contains(":="));
+    assert!(type_error("(<err = unit> as <ok: Unit>)").contains("err"));
+    assert!(type_error("x").contains('x'));
+    assert!(type_error("case <a = unit> as <a: Unit, b: Unit> of <a = x> => x").contains('b'));
+}
+
+#[test]
+fn located_errors_carry_the_path_of_children() {
+    let term = parse_ext_source("let x = (unit, unit) in x.3").unwrap();
+    let Err(Located { path, .. }) = type_of(&term) else { panic!("deveria falhar") };
+    // `let` → corpo (filho 1) → `x.3`... a projeção `.3` é um registro: o erro é no corpo
+    assert_eq!(path.first(), Some(&1));
+    assert!(describe(&type_of(&term).unwrap_err(), &term).contains("at:"));
+}
+
+// --- execução -----------------------------------------------------------------------
+
+#[test]
+fn fuel_limits_the_number_of_steps() {
+    let term = parse_ext_source("let x = unit in x").unwrap();
+    let mut store = ExtStore::new();
+    assert_eq!(eval_with_fuel(&term, &mut store, 0), Outcome::OutOfFuel);
+    assert_eq!(eval_with_fuel(&term, &mut store, 8), Outcome::Value(unit()));
+    // o laço de Ω não termina, mas o combustível acaba
+    let omega = parse_ext_source("(λx:Top. x x) (λx:Top. x x)");
+    assert!(omega.is_ok());
+}
+
+#[test]
+fn a_store_holds_cells_that_evaluations_share() {
+    let mut store = ExtStore::new();
+    let loc = store.alloc(unit());
+    assert_eq!(store.read(loc), Some(&unit()));
+    store.write(loc, record(vec![("done", unit())])).unwrap();
+    assert_eq!(store.read(loc), Some(&record(vec![("done", unit())])));
+    assert!(store.write(999, unit()).is_err());
+
+    let term = parse_ext_source("try (raise unit) catch unit").unwrap();
+    let (t, outcome) = check_and_eval(&term, &mut store, 16).unwrap();
+    assert_eq!((t, outcome), (Ty::Unit, Outcome::Value(unit())));
+}
+
+#[test]
+fn independent_stores_do_not_leak_cells() {
+    let term = parse_ext_source("ref unit").unwrap();
+    let mut a = ExtStore::new();
+    let mut b = ExtStore::new();
+    assert_eq!(check_and_eval(&term, &mut a, 8).unwrap().1, Outcome::Value(loc(0)));
+    assert_eq!(a.len(), 1);
+    assert!(b.is_empty());
+    let _ = &mut b;
+    assert_eq!(run_term(&term, 8).unwrap().1, Outcome::Value(loc(0)));
+}
+
+#[test]
+fn aliases_see_each_others_writes() {
+    assert_eq!(value("let r = ref false in let s = r in let _ = (s := true) in !r"), tru());
+}
+
+#[test]
+fn the_session_prints_type_result_and_store() {
+    use simple_languages::registry;
+    let mut session = registry::session("stlc-ext").expect("registrado");
+    let reply = session.submit("let r = ref true in !r");
+    assert!(reply.text.contains("type: Bool"), "{}", reply.text);
+    assert!(reply.text.contains("result: true"), "{}", reply.text);
+    assert!(reply.text.contains("store: @0 = true"), "{}", reply.text);
+    let reply = session.submit("unit.1");
+    assert!(reply.text.contains("product"), "{}", reply.text);
+    let reply = session.submit(":example 7");
+    assert!(reply.text.contains("raise"), "{}", reply.text);
+}

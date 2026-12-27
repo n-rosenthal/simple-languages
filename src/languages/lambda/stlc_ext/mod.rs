@@ -1,6 +1,49 @@
-pub mod extensions;
-pub use extensions::{eval_ext_with_fuel, ext_let_from_binder, type_check_ext, ExtEvalResult, ExtStore, ExtTerm, ExtType, TypeErrorPath};
-pub mod ext_bridge;
-pub mod ext_programs;
-pub mod ext_syntax;
+//! `stlc-ext`: o cálculo λ simplesmente tipado com unit, `let`, pares, registros,
+//! variantes, referências, exceções e subtipos, montado dos fragmentos de
+//! `crate::features`.
+
+pub mod term;
+pub mod syntax;
+pub mod semantics;
 pub mod ext_language;
+
+pub use semantics::{check_and_eval, eval_with_fuel, run_source, run_term, ExtStore, Outcome};
+pub use syntax::parse_ext_source;
+pub use term::{Term, Ty};
+
+/// Termos de exemplo para o REPL e a página web.
+pub const EXAMPLES: &[crate::backbone::runtime::language::Example] = &[
+    crate::backbone::runtime::language::Example { title: "Unit e sequência com let", source: "let _ = unit in unit" },
+    crate::backbone::runtime::language::Example {
+        title: "Let com sombreamento de ligador",
+        source: "let x = {a = unit, b = (unit, unit)} in let x = x.b in x.1",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Pares e projeções (.1 / .2)",
+        source: "let p = (unit, (unit, unit)) in (p.2).1",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Registros e projeção por rótulo",
+        source: "let r = {ok = unit, flag = unit} in r.ok",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Variantes e casamento de padrões (case)",
+        source: "case <ok = unit> as <ok: Unit, err: Unit> of <ok = x> => x | <err = e> => raise e",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Referências: alocação, atribuição e leitura",
+        source: "let r = ref unit in let _ = (r := unit) in !r",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Exceções: raise e recuperação com try/catch",
+        source: "try (raise unit) catch unit",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Funções e subtipos de registros",
+        source: "(λr:{a: Bool}. r.a) {a = true, b = unit}",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Erro de tipo com o trecho culpado",
+        source: "let r = {a = unit} in r.inexistente",
+    },
+];

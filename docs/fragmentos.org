@@ -199,7 +199,7 @@ fragmentos, =eval_bools=, =eval_nats= e =eval_ops= devem aceitar =Located<E>=.
 - *Teste:* a linguagem de brinquedo =LetT= (Lets + Bools + Lambda) cobre parser,
   impressão, substituição sem captura, os dois passos, a derivação com o
   contexto estendido e os caminhos dos erros. O fragmento ainda não está ligado
-  ao =stlc-ext=: o próximo passo é pares e registros, e só então trocar o =ExtTerm=.
+  ao =stlc-ext=: pares, registros, variantes, refs, exceções e subtipos vieram depois, e o =ExtTerm= foi trocado (seção abaixo).
 
 * Pairs e Records
 
@@ -250,3 +250,13 @@ Os subtipos não são um fragmento: são a política =Subtyping= do tipo da ling
 - A regra T-Sub fica implícita: as derivações não têm nó para ela.
 - Uma linguagem sem subtipos escreve =impl Subtyping for Type {}= e tudo continua como era (o golden não mudou). O =toy= implementa os de TAPL cap. 15 e 16: =Top=/=Bot=, registros (largura, profundidade, permutação), variantes (menos alternativas é subtipo), flechas contravariantes na entrada, =Ref= invariante, mais =join= e =meet=.
 - No =toy=, duas referências distintas não têm união (TAPL diria =Top=): é só para que =ArmTypeMismatch= e =TryMismatch= continuem alcançáveis nos testes.
+
+* stlc-ext nos fragmentos
+O monolito (=ExtTerm=, =ExtType=, =extensions.rs=, =ext_syntax.rs=, =ext_bridge.rs=, =ext_programs.rs=) foi substituído por uma composição: =languages/lambda/stlc_ext/=.
+- =term.rs=: =Term= = =Lambda<Term, Ty>= + =Bools= + =Lets= + =Pairs= + =Records= + =Variants= + =Refs= + =Exceptions=, com construtores (=unit=, =pair=, =case=, ...), =step_in=, =eval_in= e =typ_in=. A propagação de exceções e o armazenamento ficam aqui, uma vez.
+- =features/ty.rs=: =Ty=, o tipo padrão (Unit, Bool, Top, Bot, flechas, produtos, registros, variantes, Ref) com a política =Subtyping= de TAPL. A linguagem de teste (=features/toy.rs=) usa o mesmo.
+- =syntax.rs=: o léxico e o parser antigos, agora construindo o =Term=. A sintaxe de antes continua; ganhou =λ=, aplicação, =if=, =true= e =false=, porque o =stlc-ext= agora tem o núcleo do =stlc=.
+- =semantics.rs=: =eval_with_fuel= (passo pequeno com combustível sobre o armazenamento), =Outcome= (=Value=, =Raised=, =Stuck=, =OutOfFuel=) e mensagens de erro com o subtermo culpado (=at: ...=).
+- Mudou: a saída (=type: ...= e =result: ...= agora usam =Display=, não =Debug=; o armazenamento aparece quando houve alocação); os erros deixaram de ter caminhos em texto (=let.bound=) e mostram o trecho culpado; um tipo base desconhecido é erro de sintaxe (antes virava registro vazio).
+- Os 15 arquivos de teste que usavam a API antiga viraram =tests/stlc_ext.rs= (+ =tests/pretty_doc.rs=). O golden do =stlc-ext= foi atualizado; os das outras linguagens não mudaram.
+- Ficou de fora: spans e destaque de sintaxe na página web (=Language::spans=, =highlights=) e o modo =Language= do REPL (por causa do armazenamento, o =stlc-ext= continua com sessão própria).
