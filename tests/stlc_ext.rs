@@ -130,6 +130,8 @@ fn functions_and_conditionals_compose_with_the_extensions() {
 #[test]
 fn a_raise_propagates_through_application_and_pairs() {
     assert_eq!(ok("(λx:Bool. x) (raise true)").1, Outcome::Raised(tru()));
+    assert_eq!(ok("(raise true) true").1, Outcome::Raised(tru()));
+    assert_eq!(ty("(raise true) true"), "Bot");
     assert_eq!(value("try ((λx:Bool. (x, raise unit)) true) catch (false, unit)"), pair(fls(), unit()));
 }
 

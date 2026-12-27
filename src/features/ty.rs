@@ -72,6 +72,9 @@ impl Annotation for Ty {
     }
 }
 impl ArrowType for Ty {
+    fn applied(&self) -> Option<Self> {
+        matches!(self, Ty::Bot).then_some(Ty::Bot)
+    }
     fn arrow(from: Self, to: Self) -> Self {
         Ty::Arrow(Box::new(from), Box::new(to))
     }

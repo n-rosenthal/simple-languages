@@ -399,6 +399,13 @@ where
 pub trait ArrowType: Annotation + fmt::Display {
     fn arrow(from: Self, to: Self) -> Self;
     fn as_arrow(&self) -> Option<(&Self, &Self)>;
+
+    /// O tipo de aplicar um termo deste tipo quando ele não é uma flecha: só o
+    /// tipo de baixo (`⊥`, o de `raise`) tem um, ele mesmo (TAPL 15.4). O padrão é
+    /// nenhum: aplicar o que não é função é erro.
+    fn applied(&self) -> Option<Self> {
+        None
+    }
 }
 
 crate::rules! {
@@ -482,6 +489,13 @@ where
                 (sub(ctx, func).map_err(|e| e.under(0))?, a)
             };
 
+            if let Some(result) = func_derivation.conclusion.ty.applied() {
+                return Ok(Derivation::node(
+                    judgement(result),
+                    LamTypingRule::App.into(),
+                    vec![func_derivation, arg_derivation],
+                ));
+            }
             let (from, to) = match func_derivation.conclusion.ty.as_arrow() {
                 Some((from, to)) => (from.clone(), to.clone()),
                 None => {
