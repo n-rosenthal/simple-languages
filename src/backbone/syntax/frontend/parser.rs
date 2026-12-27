@@ -82,6 +82,11 @@ impl<'a, K: Copy + Eq> TokenStream<'a, K> {
         self.position
     }
 
+    /// O último token consumido (onde o que acabou de ser lido termina).
+    pub fn previous(&self) -> Option<&'a Token<K>> {
+        self.position.checked_sub(1).and_then(|i| self.tokens.get(i))
+    }
+
     /// Consome um token do tipo esperado, ou falha dizendo o que encontrou.
     pub fn expect(&mut self, expected: K) -> Result<Token<K>, ParseError<K>> {
         match self.next() {

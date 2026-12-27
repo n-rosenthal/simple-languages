@@ -72,9 +72,30 @@ pub fn describe<E: fmt::Display>(error: &Located<E>, term: &Term) -> String {
     }
 }
 
+/// Como [`describe`], mas, havendo o texto `source` de onde `term` veio, aponta
+/// o culpado no texto (a linha e um `^`) em vez de imprimir o subtermo.
+pub fn describe_in<E: fmt::Display>(source: &str, error: &Located<E>, term: &Term) -> String {
+    if !error.path.is_empty() {
+        if let Some(text) = super::spans::locate(source, term, &error.path, &error.error.to_string()) {
+            return text;
+        }
+    }
+    describe(error, term)
+}
+
 /// Tipa e avalia: `(tipo, resultado)`, ou a mensagem do erro de tipo.
 pub fn check_and_eval(term: &Term, store: &mut ExtStore, fuel: usize) -> Result<(Ty, Outcome), String> {
-    let ty = type_of(term).map_err(|e| describe(&e, term))?;
+    check_and_eval_in("", term, store, fuel)
+}
+
+/// Como [`check_and_eval`], com o texto de onde veio o termo, para apontar o erro nele.
+pub fn check_and_eval_in(
+    source: &str,
+    term: &Term,
+    store: &mut ExtStore,
+    fuel: usize,
+) -> Result<(Ty, Outcome), String> {
+    let ty = type_of(term).map_err(|e| describe_in(source, &e, term))?;
     Ok((ty, eval_with_fuel(term, store, fuel)))
 }
 
@@ -86,7 +107,7 @@ pub fn run_term(term: &Term, fuel: usize) -> Result<(Ty, Outcome), String> {
 /// Texto → tipo e resultado, com as mensagens de erro prontas.
 pub fn run_source(source: &str, fuel: usize) -> Result<(Ty, Outcome), String> {
     let term = super::syntax::parse_ext_source(source)?;
-    run_term(&term, fuel)
+    check_and_eval_in(source, &term, &mut ExtStore::new(), fuel)
 }
 
 // --- mensagens -------------------------------------------------------------------

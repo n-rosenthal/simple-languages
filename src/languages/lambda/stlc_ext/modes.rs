@@ -14,7 +14,7 @@ use crate::backbone::ToLatex;
 use crate::features::exceptions::raised_value;
 use crate::features::term::FamilyTerm;
 
-use super::semantics::{describe, ExtStore, Outcome};
+use super::semantics::{describe_in, ExtStore, Outcome};
 use super::syntax::parse_ext_source;
 use super::term::*;
 
@@ -33,11 +33,11 @@ pub fn execute(command: Command, source: &str, fuel: usize, max_steps: usize) ->
     let term = parse_ext_source(source).map_err(|e| format!("syntax error: {e}"))?;
     match command {
         Command::Parse => Ok(vec![term_block(&term)]),
-        Command::Type => typing(&term),
+        Command::Type => typing(source, &term),
         Command::Small => Ok(vec![small_step(&term, fuel, max_steps)]),
-        Command::Big => big_step(&term),
-        Command::Latex => Ok(latex(&term)),
-        Command::Full => Ok(full(&term, fuel, max_steps)),
+        Command::Big => big_step(source, &term),
+        Command::Latex => Ok(latex(source, &term)),
+        Command::Full => Ok(full(source, &term, fuel, max_steps)),
         _ => unreachable!("filtered by `defines`"),
     }
 }
@@ -46,9 +46,9 @@ fn term_block(term: &Term) -> Block {
     Block::math(format!("{term}\n"), term.to_latex(), term.to_latex())
 }
 
-fn typing(term: &Term) -> Result<Vec<Block>, String> {
+fn typing(source: &str, term: &Term) -> Result<Vec<Block>, String> {
     let derivation = typ(&Context::empty(), term)
-        .map_err(|e| format!("type error: {}", describe(&e, term)))?;
+        .map_err(|e| format!("type error: {}", describe_in(source, &e, term)))?;
     Ok(vec![Block::math(
         format!("type: {}\n{}", derivation.conclusion.ty, derivation.to_text()),
         derivation.to_katex_tree(),
@@ -61,10 +61,10 @@ fn store_text(store: &ExtStore) -> String {
     cells.join(", ")
 }
 
-fn big_step(term: &Term) -> Result<Vec<Block>, String> {
+fn big_step(source: &str, term: &Term) -> Result<Vec<Block>, String> {
     let mut store = ExtStore::new();
     let derivation = eval_in(term, &mut store)
-        .map_err(|e| format!("evaluation error: {}", describe(&e, term)))?;
+        .map_err(|e| format!("evaluation error: {}", describe_in(source, &e, term)))?;
     let mut text = format!("value: {}\n{}", derivation.conclusion.value, derivation.to_text());
     if !store.is_empty() {
         text.push_str(&format!("\nstore: {}\n", store_text(&store)));
@@ -117,21 +117,21 @@ fn small_step(term: &Term, fuel: usize, max_steps: usize) -> Block {
     Block::Text(lines.join("\n") + "\n")
 }
 
-fn latex(term: &Term) -> Vec<Block> {
+fn latex(source: &str, term: &Term) -> Vec<Block> {
     let mut out = Vec::new();
     match typ(&Context::empty(), term) {
         Ok(d) => {
             let tex = d.to_latex_tree();
             out.push(Block::math(format!("% typing\n\\[\n{tex}\n\\]\n\n"), d.to_katex_tree(), tex));
         }
-        Err(e) => out.push(Block::Error(format!("% type error: {}\n\n", describe(&e, term)))),
+        Err(e) => out.push(Block::Error(format!("% type error: {}\n\n", describe_in(source, &e, term)))),
     }
     match eval_in(term, &mut ExtStore::new()) {
         Ok(d) => {
             let tex = d.to_latex_tree();
             out.push(Block::math(format!("% big-step\n\\[\n{tex}\n\\]\n\n"), d.to_katex_tree(), tex));
         }
-        Err(e) => out.push(Block::Error(format!("% evaluation error: {}\n\n", describe(&e, term)))),
+        Err(e) => out.push(Block::Error(format!("% evaluation error: {}\n\n", describe_in(source, &e, term)))),
     }
     out
 }
@@ -144,11 +144,11 @@ fn stage(out: &mut Vec<Block>, title: &str, body: Result<Vec<Block>, String>) {
     }
 }
 
-fn full(term: &Term, fuel: usize, max_steps: usize) -> Vec<Block> {
+fn full(source: &str, term: &Term, fuel: usize, max_steps: usize) -> Vec<Block> {
     let mut out = Vec::new();
     stage(&mut out, "term", Ok(vec![term_block(term)]));
-    stage(&mut out, "type", typing(term));
+    stage(&mut out, "type", typing(source, term));
     stage(&mut out, "small-step", Ok(vec![small_step(term, fuel, max_steps)]));
-    stage(&mut out, "big-step", big_step(term));
+    stage(&mut out, "big-step", big_step(source, term));
     out
 }

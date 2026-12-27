@@ -4,7 +4,7 @@ use crate::languages::lambda::stlc_ext::modes;
 use crate::backbone::runtime::interpreter::{Interpreter, Reply, ReplyKind};
 use crate::backbone::runtime::language::{AxisValue, Example, Syntax};
 use crate::languages::lambda::stlc_ext::semantics::{
-    check_and_eval, ExtStore, Outcome,
+    check_and_eval_in, ExtStore, Outcome,
 };
 use crate::languages::lambda::stlc_ext::syntax::parse_ext_source;
 use crate::languages::lambda::stlc_ext::term::Ty;
@@ -36,14 +36,14 @@ impl StlcExt {
     /// Tipo e resultado, com um armazenamento novo.
     pub fn run_source(source: &str, fuel: usize) -> Result<(Ty, Outcome), String> {
         let term = parse_ext_source(source)?;
-        check_and_eval(&term, &mut ExtStore::new(), fuel)
+        check_and_eval_in(source, &term, &mut ExtStore::new(), fuel)
     }
 
     /// O texto de uma execução: tipo, resultado e, se houve alocação, o armazenamento.
     pub fn run_text(source: &str, fuel: usize) -> Result<String, String> {
         let term = parse_ext_source(source)?;
         let mut store = ExtStore::new();
-        let (ty, outcome) = check_and_eval(&term, &mut store, fuel)?;
+        let (ty, outcome) = check_and_eval_in(source, &term, &mut store, fuel)?;
         let mut text = format!("type: {ty}\nresult: {outcome}");
         if !store.is_empty() {
             let cells: Vec<String> =

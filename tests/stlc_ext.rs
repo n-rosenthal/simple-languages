@@ -182,10 +182,14 @@ fn type_errors_point_at_the_culprit_subterm() {
     let message = type_error("let r = {a = unit} in r.inexistente");
     assert!(message.contains("inexistente"), "{message}");
     assert!(message.contains("{a:Unit}"), "{message}");
-    assert!(message.contains("at: r"), "{message}");
+    // o culpado é o operando `r` (coluna 23), marcado no texto
+    assert!(message.contains("1:23") && message.trim_end().ends_with('^'), "{message}");
 
+    // sem o texto, a mensagem traz o subtermo
+    let term = parse_ext_source("let x = unit.2 in x").unwrap();
+    assert!(describe(&type_of(&term).unwrap_err(), &term).contains("at: unit"));
     let message = type_error("let x = unit.2 in x");
-    assert!(message.contains("at: unit"), "{message}");
+    assert!(message.contains("1:9"), "{message}");
 
     assert!(type_error("!unit").contains("Ref"));
     assert!(type_error("unit := unit").contains(":="));
@@ -357,5 +361,109 @@ mod modes {
         let reply = session.submit("ref true");
         assert!(reply.text.starts_with("type: ref Bool"), "{}", reply.text);
         assert!(session.modes().iter().all(|m| defines(*m)));
+    }
+}
+
+mod spans {
+    use simple_languages::backbone::render::outline::TokenClass;
+    use simple_languages::languages::lambda::stlc_ext::spans::{highlights, shape_matches, spans};
+    use simple_languages::languages::lambda::stlc_ext::{parse_ext_source, run_source, EXAMPLES};
+
+    const SOURCES: &[&str] = &[
+        "unit",
+        "()",
+        "(unit, (unit, true))",
+        "(λx:Bool. x) true",
+        "let p = (unit, true) in p.2",
+        "unit; true; unit",
+        "{a = unit, b = {c = true}}.b.c",
+        "<a = unit> as <a: Unit, b: Bool>",
+        "(<a = unit>) as <a: Unit, b: Bool>",
+        "unit as <val: Unit>",
+        "case <a = true> as <a: Bool, b: Unit> of <a = x> => x | <b = _> => false",
+        "let r = ref true in r := false; !r",
+        "try raise unit catch true",
+        "if true then (λx:Bool. x) else (λx:Bool. true)",
+        "(raise unit) true",
+    ];
+
+    #[test]
+    fn spans_have_the_shape_of_the_term() {
+        for source in SOURCES.iter().copied().chain(EXAMPLES.iter().map(|e| e.source)) {
+            let term = parse_ext_source(source).unwrap_or_else(|e| panic!("`{source}`: {e}"));
+            let tree = spans(source).unwrap_or_else(|| panic!("sem spans para `{source}`"));
+            assert!(shape_matches(&tree, &term), "forma divergente em `{source}`");
+        }
+    }
+
+    #[test]
+    fn spans_point_at_the_right_text() {
+        let source = "let p = (unit, true) in p.2";
+        let tree = spans(source).unwrap();
+        let text = |path: &[usize]| {
+            let s = tree.at(path).unwrap();
+            &source[s.start..s.end]
+        };
+        assert_eq!(text(&[]), source);
+        assert_eq!(text(&[0]), "(unit, true)");
+        assert_eq!(text(&[0, 1]), "true");
+        assert_eq!(text(&[1]), "p.2");
+        assert_eq!(text(&[1, 0]), "p");
+
+        // um registro: os filhos são os valores dos campos
+        let source = "{a = unit, b = true}";
+        let tree = spans(source).unwrap();
+        let s = tree.at(&[1]).unwrap();
+        assert_eq!(&source[s.start..s.end], "true");
+    }
+
+    #[test]
+    fn type_errors_point_at_the_culprit() {
+        let message = run_source("(λx:Bool. x) unit", 8).unwrap_err();
+        assert!(message.contains("(λx:Bool. x) unit"), "{message}");
+        assert!(message.contains('^'), "{message}");
+
+        // o culpado dentro de um registro e de um let
+        let message = run_source("let r = {a = unit} in (λx:Bool. x) r.a", 8).unwrap_err();
+        assert!(message.contains('^'), "{message}");
+    }
+
+    #[test]
+    fn modes_show_the_caret_too() {
+        use simple_languages::backbone::runtime::driver::Command;
+        use simple_languages::languages::lambda::stlc_ext::modes::execute;
+        let err = execute(Command::Type, "if unit then true else false", 16, 16).unwrap_err();
+        assert!(err.contains('^'), "{err}");
+    }
+
+    #[test]
+    fn highlights_classify_tokens() {
+        let source = "let x = true in <a = x> as <a: Bool>";
+        let tokens = highlights(source).unwrap();
+        let class_of = |lexeme: &str, nth: usize| {
+            tokens
+                .iter()
+                .filter(|h| &source[h.span.start..h.span.end] == lexeme)
+                .nth(nth)
+                .unwrap()
+                .class
+        };
+        assert_eq!(class_of("let", 0), TokenClass::Keyword);
+        assert_eq!(class_of("x", 0), TokenClass::Param);
+        assert_eq!(class_of("true", 0), TokenClass::Literal);
+        assert_eq!(class_of("x", 1), TokenClass::Variable); // a etiqueta `<a = x>`, não um padrão
+        assert_eq!(class_of("Bool", 0), TokenClass::Type);
+
+        let source = "case t of <a = y> => y";
+        let tokens = highlights(source).unwrap();
+        let ys: Vec<_> = tokens.iter().filter(|h| &source[h.span.start..h.span.end] == "y").collect();
+        assert_eq!(ys[0].class, TokenClass::Param);
+        assert_eq!(ys[1].class, TokenClass::Variable);
+    }
+
+    #[test]
+    fn bad_sources_have_no_spans() {
+        assert!(spans("let x =").is_none());
+        assert!(spans("λx. x").is_none());
     }
 }
