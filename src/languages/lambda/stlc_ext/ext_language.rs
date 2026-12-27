@@ -1,4 +1,6 @@
+use crate::backbone::render::document::{blocks_to_text, Block};
 use crate::backbone::runtime::driver::{Command, Runner};
+use crate::languages::lambda::stlc_ext::modes;
 use crate::backbone::runtime::interpreter::{Interpreter, Reply, ReplyKind};
 use crate::backbone::runtime::language::{AxisValue, Example, Syntax};
 use crate::languages::lambda::stlc_ext::semantics::{
@@ -124,8 +126,9 @@ impl Runner for StlcExtRunner {
         StlcExt::axes()
     }
 
-    fn run(&self, _command: Command, source: &str) -> Result<String, String> {
-        StlcExt::run_text(source, 256)
+    fn run(&self, command: Command, source: &str) -> Result<String, String> {
+        let blocks = modes::execute(command, source, 256, 64)?;
+        Ok(blocks_to_text(&blocks))
     }
 
     fn report(&self, source: &str) -> String {
@@ -151,9 +154,33 @@ pub struct StlcExtSession {
 impl Default for StlcExtSession {
     fn default() -> Self {
         Self {
-            mode: Command::ALL[0],
+            mode: Command::Full,
             fuel: 256,
         }
+    }
+}
+
+impl StlcExtSession {
+    /// Cada instrução (separadas por `;;`) no modo atual; as respostas ficam
+    /// separadas por uma linha, e os blocos vão junto para a página web.
+    fn run_statements(&self, source: &str) -> Reply {
+        let mut blocks = Vec::new();
+        for stmt in source.split(";;") {
+            let s = stmt.trim();
+            if s.is_empty() {
+                continue;
+            }
+            match modes::execute(self.mode, extract_ext_rhs(s), self.fuel, 64) {
+                Ok(mut produced) => {
+                    if !blocks.is_empty() {
+                        blocks.push(Block::Text("---\n".to_string()));
+                    }
+                    blocks.append(&mut produced);
+                }
+                Err(err) => return make_reply(ReplyKind::Error, err, false),
+            }
+        }
+        Reply { kind: ReplyKind::Output, text: blocks_to_text(&blocks), blocks, quit: false }
     }
 }
 
@@ -187,7 +214,7 @@ impl Interpreter for StlcExtSession {
     }
 
     fn modes(&self) -> Vec<Command> {
-        Command::ALL.to_vec()
+        modes::MODES.to_vec()
     }
 
     fn set_mode(&mut self, command: Command) {
@@ -195,6 +222,9 @@ impl Interpreter for StlcExtSession {
     }
 
     fn select_mode(&mut self, command: Command) -> Result<(), String> {
+        if !modes::defines(command) {
+            return Err(command.unavailable("stlc-ext"));
+        }
         self.mode = command;
         Ok(())
     }
@@ -240,42 +270,14 @@ impl Interpreter for StlcExtSession {
             let Some(ex) = idx.checked_sub(1).and_then(|i| StlcExt::catalog_examples().get(i)) else {
                 return make_reply(ReplyKind::Error, format!("unknown example: {idx}"), false);
             };
-            let mut outputs = Vec::new();
-            for stmt in ex.source.split(";;") {
-                let s = stmt.trim();
-                if s.is_empty() {
-                    continue;
-                }
-                let rhs = extract_ext_rhs(s);
-                match StlcExt::run_text(rhs, self.fuel) {
-                    Ok(text) => outputs.push(text),
-                    Err(err) => {
-                        return make_reply(
-                            ReplyKind::Output,
-                            format!("> {}\n{err}", ex.source),
-                            false,
-                        );
-                    }
-                }
-            }
-            return make_reply(ReplyKind::Output, format!("> {}\n{}", ex.source, outputs.join("\n---\n")), false);
+            let mut reply = self.run_statements(ex.source);
+            reply.text = format!("> {}\n{}", ex.source, reply.text);
+            return reply;
         }
         if trimmed.starts_with(':') {
             return make_reply(ReplyKind::Error, format!("unknown command: {trimmed}"), false);
         }
-        let mut outputs = Vec::new();
-        for stmt in trimmed.split(";;") {
-            let s = stmt.trim();
-            if s.is_empty() {
-                continue;
-            }
-            let rhs = extract_ext_rhs(s);
-            match StlcExt::run_text(rhs, self.fuel) {
-                Ok(text) => outputs.push(text),
-                Err(err) => return make_reply(ReplyKind::Error, err, false),
-            }
-        }
-        make_reply(ReplyKind::Output, outputs.join("\n---\n"), false)
+        self.run_statements(trimmed)
     }
 
     fn examples(&self) -> &'static [Example] {

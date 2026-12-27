@@ -260,3 +260,102 @@ fn the_session_prints_type_result_and_store() {
     let reply = session.submit(":example 7");
     assert!(reply.text.contains("raise"), "{}", reply.text);
 }
+
+// --- os modos ----------------------------------------------------------------------
+
+mod modes {
+    use simple_languages::backbone::runtime::driver::Command;
+    use simple_languages::languages::lambda::stlc_ext::modes::{defines, execute, MODES};
+    use simple_languages::registry;
+
+    fn run(command: Command, source: &str) -> String {
+        simple_languages::backbone::render::document::blocks_to_text(
+            &execute(command, source, 256, 64).unwrap_or_else(|e| panic!("{command:?}: {e}")),
+        )
+    }
+
+    #[test]
+    fn type_shows_the_derivation_with_rule_names() {
+        let text = run(Command::Type, "(λr:{a: Bool}. r.a) {a = true, b = unit}");
+        assert!(text.starts_with("type: Bool"), "{text}");
+        for rule in ["T-App", "T-Abs", "T-Proj", "T-Rcd"] {
+            assert!(text.contains(rule), "{rule} em\n{text}");
+        }
+    }
+
+    #[test]
+    fn small_step_lists_steps_with_rules_and_the_store() {
+        let text = run(Command::Small, "let r = ref true in let _ = (r := false) in !r");
+        assert!(text.contains("[E-DerefLoc]"), "{text}");
+        assert!(text.contains("μ = {@0 = true}"), "{text}");
+        assert!(text.contains("μ = {@0 = false}"), "{text}");
+        assert!(text.trim_end().ends_with("store: @0 = false"), "{text}");
+        assert!(text.contains("result: false"), "{text}");
+    }
+
+    #[test]
+    fn small_step_shows_propagation_and_uncaught_raises() {
+        let text = run(Command::Small, "(true, raise unit).1");
+        assert!(text.contains("[E-Propagate]"), "{text}");
+        assert!(text.contains("result: uncaught exception: unit"), "{text}");
+    }
+
+    #[test]
+    fn small_step_truncates_long_traces() {
+        let blocks = execute(Command::Small, "(λx:Bool. x) ((λx:Bool. x) ((λx:Bool. x) true))", 256, 2).unwrap();
+        let text = simple_languages::backbone::render::document::blocks_to_text(&blocks);
+        assert!(text.contains("more steps"), "{text}");
+    }
+
+    #[test]
+    fn big_step_shows_the_derivation_and_the_store() {
+        let text = run(Command::Big, "let r = ref true in !r");
+        assert!(text.starts_with("value: true"), "{text}");
+        assert!(text.contains("[E-Ref]") && text.contains("[E-Deref]"), "{text}");
+        assert!(text.contains("store: @0 = true"), "{text}");
+    }
+
+    #[test]
+    fn big_step_reports_an_uncaught_exception_with_its_culprit() {
+        let err = execute(Command::Big, "(unit, raise true)", 256, 64).unwrap_err();
+        assert!(err.contains("uncaught exception `true`"), "{err}");
+    }
+
+    #[test]
+    fn type_errors_are_reported_in_type_and_do_not_stop_full() {
+        let err = execute(Command::Type, "unit.1", 256, 64).unwrap_err();
+        assert!(err.starts_with("type error:") && err.contains("product"), "{err}");
+        let text = run(Command::Full, "unit.1");
+        assert!(text.contains("== type ==") && text.contains("== small-step =="), "{text}");
+    }
+
+    #[test]
+    fn latex_has_both_derivations() {
+        let blocks = execute(Command::Latex, "(λx:Bool. x) true", 256, 64).unwrap();
+        let text = simple_languages::backbone::render::document::blocks_to_text(&blocks);
+        assert!(text.contains("% typing") && text.contains("% big-step"), "{text}");
+    }
+
+    #[test]
+    fn compile_and_machine_are_not_defined() {
+        for c in [Command::Compile, Command::Machine, Command::Laws] {
+            assert!(!defines(c));
+            assert!(execute(c, "unit", 8, 8).unwrap_err().contains("does not define"));
+        }
+        assert_eq!(MODES.len(), 6);
+    }
+
+    #[test]
+    fn the_session_follows_the_selected_mode() {
+        let mut session = registry::session("stlc-ext").unwrap();
+        assert!(session.select_mode(Command::Machine).is_err());
+        session.select_mode(Command::Parse).unwrap();
+        let reply = session.submit("let x = unit in x");
+        assert!(reply.text.contains("let x = unit in x") && !reply.text.contains("type:"), "{}", reply.text);
+        assert!(!reply.blocks.is_empty());
+        session.select_mode(Command::Type).unwrap();
+        let reply = session.submit("ref true");
+        assert!(reply.text.starts_with("type: ref Bool"), "{}", reply.text);
+        assert!(session.modes().iter().all(|m| defines(*m)));
+    }
+}
