@@ -16,11 +16,12 @@ use super::lambda::*;
 use super::lets::*;
 use super::pairs::*;
 use super::exceptions::*;
+use super::recursive::*;
 use super::records::*;
 use super::refs::*;
 use super::variants::*;
 use super::term::FamilyTerm;
-pub use super::ty::{variant_ty, Ty};
+pub use super::ty::{mu, tvar, variant_ty, Ty};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Toy {
@@ -32,6 +33,7 @@ pub enum Toy {
     Var(Variants<Toy, Ty>),
     Ref(Refs<Toy>),
     Exc(Exceptions<Toy>),
+    Mu(Recursive<Toy, Ty>),
 }
 
 // --- construtores ---------------------------------------------------------------
@@ -91,6 +93,12 @@ pub fn raise(t: Toy) -> Toy {
 pub fn try_catch(body: Toy, handler: Toy) -> Toy {
     Toy::Exc(Exceptions::Try { body: Box::new(body), handler: Box::new(handler) })
 }
+pub fn fold(ty: Ty, t: Toy) -> Toy {
+    Toy::Mu(Recursive::Fold { ann: ty, body: Box::new(t) })
+}
+pub fn unfold(ty: Ty, t: Toy) -> Toy {
+    Toy::Mu(Recursive::Unfold { ann: ty, body: Box::new(t) })
+}
 pub fn tag(label: &str, payload: Toy, ty: Ty) -> Toy {
     Toy::Var(Variants::Tag { label: label.into(), payload: Box::new(payload), ann: ty })
 }
@@ -114,6 +122,7 @@ impl fmt::Display for Toy {
             Self::Var(n) => fmt_variants(n, f),
             Self::Ref(n) => fmt_refs(n, f),
             Self::Exc(n) => fmt_exceptions(n, f),
+            Self::Mu(n) => fmt_recursive(n, f),
         }
     }
 }
@@ -128,6 +137,7 @@ impl ToLatex for Toy {
             Self::Var(n) => latex_variants(n),
             Self::Ref(n) => latex_refs(n),
             Self::Exc(n) => latex_exceptions(n),
+            Self::Mu(n) => latex_recursive(n),
         }
     }
 }
@@ -145,6 +155,8 @@ impl FamilyTerm for Toy {
             Self::Var(_) => false,
             Self::Ref(n) => matches!(n, Refs::Loc(_)),
             Self::Exc(_) => false,
+            Self::Mu(Recursive::Fold { body, .. }) => body.is_value(),
+            Self::Mu(_) => false,
         }
     }
     fn is_atom(&self) -> bool {
@@ -259,6 +271,17 @@ impl HasExceptions for Toy {
         }
     }
 }
+impl HasRecursive<Ty> for Toy {
+    fn from_recursive(node: Recursive<Self, Ty>) -> Self {
+        Self::Mu(node)
+    }
+    fn as_recursive(&self) -> Option<&Recursive<Self, Ty>> {
+        match self {
+            Self::Mu(n) => Some(n),
+            _ => None,
+        }
+    }
+}
 impl Syntax for Toy {
     fn as_var(&self) -> Option<&str> {
         match self {
@@ -279,6 +302,7 @@ impl Syntax for Toy {
             Self::Var(n) => children_variants(n),
             Self::Ref(n) => children_refs(n),
             Self::Exc(n) => children_exceptions(n),
+            Self::Mu(n) => children_recursive(n),
         }
     }
     fn binder(&self) -> Option<Binder<'_>> {
@@ -299,6 +323,7 @@ impl Syntax for Toy {
             Self::Var(n) => rebuild_variants(n, binder, children),
             Self::Ref(n) => rebuild_refs(n, children),
             Self::Exc(n) => rebuild_exceptions(n, children),
+            Self::Mu(n) => rebuild_recursive(n, children),
         }
     }
     fn same_node(&self, other: &Self) -> bool {
@@ -311,6 +336,7 @@ impl Syntax for Toy {
             (Self::Var(a), Self::Var(b)) => same_node_variants(a, b),
             (Self::Ref(a), Self::Ref(b)) => same_node_refs(a, b),
             (Self::Exc(a), Self::Exc(b)) => same_node_exceptions(a, b),
+            (Self::Mu(a), Self::Mu(b)) => same_node_recursive(a, b),
             _ => false,
         }
     }
@@ -321,19 +347,19 @@ impl Syntax for Toy {
 crate::compose_rules! {
     pub enum StepRule {
         Let(LetStepRule), Lam(ByValueRule), Bool(BoolStepRule), Pair(PairStepRule), Rec(RecordStepRule),
-        Var(VariantStepRule), Ref(RefStepRule), Exc(ExceptionStepRule)
+        Var(VariantStepRule), Ref(RefStepRule), Exc(ExceptionStepRule), Mu(RecursiveStepRule)
     }
 }
 crate::compose_rules! {
     pub enum EvalRule {
         Let(LetEvalRule), Lam(LamEvalRule), Value(ValueRule), Bool(BoolEvalRule),
-        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule), Exc(ExceptionEvalRule)
+        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule), Exc(ExceptionEvalRule), Mu(RecursiveEvalRule)
     }
 }
 crate::compose_rules! {
     pub enum TypingRule {
         Let(LetTypingRule), Lam(LamTypingRule), Bool(BoolTypingRule),
-        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule), Exc(ExceptionTypingRule)
+        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule), Exc(ExceptionTypingRule), Mu(RecursiveTypingRule)
     }
 }
 
@@ -373,6 +399,7 @@ pub fn step_in(t: &Toy, store: &mut Store<Toy>) -> Option<(StepRule, Toy, Path)>
             Toy::Rec(n) => step_records(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Toy::Var(n) => step_variants(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Toy::Exc(n) => step_exceptions(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Toy::Mu(n) => step_recursive(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Toy::Ref(_) => unreachable!("handled above"),
         }
     };
@@ -391,6 +418,7 @@ pub enum Failure {
     Variant(VariantEvalError<Toy>),
     Ref(RefEvalError<Toy>),
     Exception(ExceptionEvalError<Toy>),
+    Recursive(RecursiveEvalError<Toy>),
 }
 impl From<LambdaEvalError<Toy>> for Failure {
     fn from(e: LambdaEvalError<Toy>) -> Self {
@@ -405,6 +433,11 @@ impl From<EvalError<Toy>> for Failure {
 impl From<PairEvalError<Toy>> for Failure {
     fn from(e: PairEvalError<Toy>) -> Self {
         Self::Pair(e)
+    }
+}
+impl From<RecursiveEvalError<Toy>> for Failure {
+    fn from(e: RecursiveEvalError<Toy>) -> Self {
+        Self::Recursive(e)
     }
 }
 impl From<ExceptionEvalError<Toy>> for Failure {
@@ -455,6 +488,7 @@ pub fn eval_in(t: &Toy, store: &mut Store<Toy>) -> Result<Evaluation, Located<Fa
         Toy::Rec(n) => eval_records(t, n, &mut sub),
         Toy::Var(n) => eval_variants(t, n, &mut sub),
         Toy::Exc(n) => eval_exceptions(t, n, &mut sub),
+        Toy::Mu(n) => eval_recursive(t, n, &mut sub),
         Toy::Ref(_) => unreachable!("handled above"),
     }
 }
@@ -468,6 +502,7 @@ pub enum TFailure {
     Variant(VariantTypeError<Ty>),
     Ref(RefTypeError<Ty>),
     Exception(ExceptionTypeError<Ty>),
+    Recursive(RecursiveTypeError<Ty>),
 }
 impl From<LambdaTypeError<Ty>> for TFailure {
     fn from(e: LambdaTypeError<Ty>) -> Self {
@@ -482,6 +517,11 @@ impl From<TypeError<Ty>> for TFailure {
 impl From<PairTypeError<Ty>> for TFailure {
     fn from(e: PairTypeError<Ty>) -> Self {
         Self::Pair(e)
+    }
+}
+impl From<RecursiveTypeError<Ty>> for TFailure {
+    fn from(e: RecursiveTypeError<Ty>) -> Self {
+        Self::Recursive(e)
     }
 }
 impl From<ExceptionTypeError<Ty>> for TFailure {
@@ -521,6 +561,7 @@ pub fn typ_in(ctx: &Context<Ty>, sigma: &[Ty], t: &Toy) -> Result<Typing, Locate
         Toy::Rec(n) => type_records(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Toy::Var(n) => type_variants(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Toy::Exc(n) => type_exceptions(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Toy::Mu(n) => type_recursive(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Toy::Ref(n) => type_refs(t, ctx, sigma, n, &mut |c, s| typ_in(c, sigma, s)),
     }
 }

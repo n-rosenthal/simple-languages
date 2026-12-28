@@ -512,3 +512,99 @@ mod report {
         assert!(uncaught.contains("E-Propagate"), "{uncaught}");
     }
 }
+
+mod recursive {
+    use simple_languages::languages::lambda::stlc_ext::spans::{shape_matches, spans};
+    use simple_languages::languages::lambda::stlc_ext::{parse_ext_source, run_source, Outcome};
+
+    const NAT: &str = "μN. <zero: Unit, succ: N>";
+    const NAT_BODY: &str = "<zero: Unit, succ: μN. <zero: Unit, succ: N>>";
+
+    fn zero() -> String {
+        format!("fold [{NAT}] <zero = unit> as {NAT_BODY}")
+    }
+    fn succ(n: &str) -> String {
+        format!("fold [{NAT}] <succ = {n}> as {NAT_BODY}")
+    }
+    fn isz(n: &str) -> String {
+        format!(
+            "(λn:{NAT}. case unfold [{NAT}] n of <zero = u> => true | <succ = m> => false) ({n})"
+        )
+    }
+
+    fn value(source: &str) -> String {
+        match run_source(source, 256).unwrap_or_else(|e| panic!("`{source}`: {e}")).1 {
+            Outcome::Value(v) => v.to_string(),
+            other => panic!("`{source}` terminou em {other}"),
+        }
+    }
+
+    #[test]
+    fn a_function_by_cases_over_naturals() {
+        assert_eq!(value(&isz(&zero())), "true");
+        assert_eq!(value(&isz(&succ(&zero()))), "false");
+        assert_eq!(value(&isz(&succ(&succ(&zero())))), "false");
+    }
+
+    #[test]
+    fn the_type_of_fold_is_the_recursive_type() {
+        let (ty, _) = run_source(&zero(), 8).unwrap();
+        assert_eq!(ty.to_string(), "μN. <succ:N, zero:Unit>");
+        let (ty, _) = run_source(&format!("unfold [{NAT}] ({})", zero()), 8).unwrap();
+        assert_eq!(ty.to_string(), "<succ:μN. <succ:N, zero:Unit>, zero:Unit>");
+    }
+
+    #[test]
+    fn annotations_are_equal_up_to_renaming_the_bound_variable() {
+        // um termo do tipo `μM. …` serve onde se espera `μN. …`
+        let m = "mu M. <zero: Unit, succ: M>";
+        let m_body = "<zero: Unit, succ: mu M. <zero: Unit, succ: M>>";
+        let source = format!(
+            "(λn:{NAT}. unfold [{NAT}] n) (fold [{m}] <zero = unit> as {m_body})"
+        );
+        assert!(run_source(&source, 16).is_ok());
+    }
+
+    #[test]
+    fn a_type_variable_must_be_bound_by_an_enclosing_mu() {
+        assert!(parse_ext_source("λx:N. x").is_err());
+        assert!(parse_ext_source("fold [Boool] unit").is_err());
+        // fora do seu `μ`, a variável não vale
+        assert!(parse_ext_source("λx:(μN. N -> Bool) -> N. x").is_err());
+        assert!(parse_ext_source("λx:μN. N -> N. x").is_ok());
+    }
+
+    #[test]
+    fn ill_formed_annotations_are_type_errors() {
+        let e = run_source("fold [Bool] true", 8).unwrap_err();
+        assert!(e.contains("not a closed recursive type"), "{e}");
+        assert!(e.contains('^'), "{e}");
+        let e = run_source(&format!("fold [{NAT}] true"), 8).unwrap_err();
+        assert!(e.contains("expects its argument to have type"), "{e}");
+        let e = run_source(&format!("unfold [{NAT}] true"), 8).unwrap_err();
+        assert!(e.contains("unfold ["), "{e}");
+        // o desdobramento não é o μ-tipo
+        let e = run_source(&format!("unfold [{NAT}] (<zero = unit> as {NAT_BODY})"), 8).unwrap_err();
+        assert!(e.contains("expects its argument"), "{e}");
+    }
+
+    #[test]
+    fn terms_print_and_parse_back() {
+        for source in [zero(), succ(&succ(&zero())), isz(&zero()), format!("unfold [{NAT}] (f x)")] {
+            let term = parse_ext_source(&source).unwrap();
+            let again = parse_ext_source(&term.to_string()).unwrap_or_else(|e| panic!("{term}: {e}"));
+            assert_eq!(again, term, "{source}");
+        }
+    }
+
+    #[test]
+    fn spans_and_report_cover_fold_and_unfold() {
+        let source = isz(&succ(&zero()));
+        let term = parse_ext_source(&source).unwrap();
+        let tree = spans(&source).unwrap();
+        assert!(shape_matches(&tree, &term));
+        let json = simple_languages::registry::report("stlc-ext", &source).unwrap();
+        assert!(json.contains("E-UnfldFld") || json.contains("E-Unfld"), "{json}");
+        assert!(json.contains("\"label\":\"unfold ["), "{json}");
+    }
+}

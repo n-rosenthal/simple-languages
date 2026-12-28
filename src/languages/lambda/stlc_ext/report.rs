@@ -21,6 +21,7 @@ use crate::features::lambda::outline_lambda;
 use crate::features::lets::outline_lets;
 use crate::features::pairs::outline_pairs;
 use crate::features::records::outline_records;
+use crate::features::recursive::outline_recursive;
 use crate::features::refs::outline_refs;
 use crate::features::bools::outline_bools;
 use crate::features::term::FamilyTerm;
@@ -44,6 +45,7 @@ pub fn outline(term: &Term) -> Outline {
         Term::Var(n) => outline_variants(n, &none).label,
         Term::Ref(n) => outline_refs(n, &none).label,
         Term::Exc(n) => outline_exceptions(n, &none).label,
+        Term::Mu(n) => outline_recursive(n, &none).label,
     };
     Outline::new(label, term.children().into_iter().map(outline).collect())
 }

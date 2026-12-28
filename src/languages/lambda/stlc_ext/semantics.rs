@@ -75,10 +75,8 @@ pub fn describe<E: fmt::Display>(error: &Located<E>, term: &Term) -> String {
 /// Como [`describe`], mas, havendo o texto `source` de onde `term` veio, aponta
 /// o culpado no texto (a linha e um `^`) em vez de imprimir o subtermo.
 pub fn describe_in<E: fmt::Display>(source: &str, error: &Located<E>, term: &Term) -> String {
-    if !error.path.is_empty() {
-        if let Some(text) = super::spans::locate(source, term, &error.path, &error.error.to_string()) {
-            return text;
-        }
+    if let Some(text) = super::spans::locate(source, term, &error.path, &error.error.to_string()) {
+        return text;
     }
     describe(error, term)
 }
@@ -122,6 +120,7 @@ impl fmt::Display for EvalFailure {
             Self::Variant(e) => e.fmt(f),
             Self::Ref(e) => e.fmt(f),
             Self::Exception(e) => e.fmt(f),
+            Self::Recursive(e) => e.fmt(f),
         }
     }
 }
@@ -136,6 +135,7 @@ impl fmt::Display for TypeFailure {
             Self::Variant(e) => e.fmt(f),
             Self::Ref(e) => e.fmt(f),
             Self::Exception(e) => e.fmt(f),
+            Self::Recursive(e) => e.fmt(f),
         }
     }
 }

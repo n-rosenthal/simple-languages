@@ -6,9 +6,12 @@
 //!     | let x = t in t | t ; t | (t, t) | t.1 | t.2 | {l = t, ...} | t.l
 //!     | <l = t> as T | case t of <l = x> => t | ...
 //!     | ref t | !t | t := t | raise t | try t catch t
+//!     | fold [T] t | unfold [T] t
 //! T ::= Unit | Bool | Top | Bot | T -> T | T * T | {l: T, ...} | <l: T, ...> | ref T
+//!     | μX. T | X          (`mu X. T` também; `X` só dentro do `μX` que a liga)
 //! ```
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::backbone::syntax::frontend::{
@@ -60,6 +63,11 @@ pub enum ExtTokenType {
     Bang,
     ColonEq,
     Star,
+    Mu,
+    LBracket,
+    RBracket,
+    FoldKw,
+    UnfoldKw,
 }
 
 pub type ExtToken = Token<ExtTokenType>;
@@ -76,6 +84,9 @@ const SPEC: LexSpec<ExtTokenType> = LexSpec {
         ("as", T::AsKw),
         ("ref", T::RefKw),
         ("raise", T::RaiseKw),
+        ("fold", T::FoldKw),
+        ("unfold", T::UnfoldKw),
+        ("mu", T::Mu),
         ("try", T::TryKw),
         ("catch", T::CatchKw),
         ("true", T::TrueKw),
@@ -89,9 +100,12 @@ const SPEC: LexSpec<ExtTokenType> = LexSpec {
         ("=>", T::FatArrow),
         ("->", T::Arrow),
         ("λ", T::Lambda),
+        ("μ", T::Mu),
         ("\\", T::Lambda),
         ("(", T::LParen),
         (")", T::RParen),
+        ("[", T::LBracket),
+        ("]", T::RBracket),
         ("{", T::LBrace),
         ("}", T::RBrace),
         ("<", T::LAngle),
@@ -141,38 +155,58 @@ pub struct ExtParser;
 
 impl ExtParser {
     pub fn parse_type_stream(stream: &mut Stream<'_>) -> Parsed<Ty> {
-        parse_binary(stream, TYPE_LEVELS, &Self::parse_atomic_type, &|op, lhs, rhs| match op {
+        Self::parse_type_in(stream, &RefCell::new(Vec::new()))
+    }
+
+    /// `bound` são as variáveis de tipo que os `μ` em volta ligam: só elas valem como tipo.
+    fn parse_type_in(stream: &mut Stream<'_>, bound: &RefCell<Vec<String>>) -> Parsed<Ty> {
+        parse_binary(stream, TYPE_LEVELS, &|s| Self::parse_atomic_type(s, bound), &|op, lhs, rhs| match op {
             TypeBinOp::Arrow => Ty::Arrow(Box::new(lhs), Box::new(rhs)),
             TypeBinOp::Prod => Ty::Prod(Box::new(lhs), Box::new(rhs)),
         })
     }
 
-    fn labelled_types(stream: &mut Stream<'_>, open: ExtTokenType, close: ExtTokenType) -> Parsed<Vec<(String, Ty)>> {
+    fn labelled_types(
+        stream: &mut Stream<'_>,
+        open: ExtTokenType,
+        close: ExtTokenType,
+        bound: &RefCell<Vec<String>>,
+    ) -> Parsed<Vec<(String, Ty)>> {
         let entries = delimited_list(stream, open, close, T::Comma, |s| {
             let label = s.expect(T::Ident)?.lexeme;
             s.expect(T::Colon)?;
-            Ok((label, Self::parse_type_stream(s)?))
+            Ok((label, Self::parse_type_in(s, bound)?))
         })?;
         // o último rótulo repetido vale; a ordem escrita não importa
         let map: BTreeMap<String, Ty> = entries.into_iter().collect();
         Ok(map.into_iter().collect())
     }
 
-    fn parse_atomic_type(stream: &mut Stream<'_>) -> Parsed<Ty> {
+    fn parse_atomic_type(stream: &mut Stream<'_>, bound: &RefCell<Vec<String>>) -> Parsed<Ty> {
         match stream.peek_kind() {
+            Some(T::Mu) => {
+                stream.next();
+                let name = stream.expect(T::Ident)?.lexeme;
+                stream.expect(T::Dot)?;
+                bound.borrow_mut().push(name.clone());
+                let body = Self::parse_type_in(stream, bound)?;
+                bound.borrow_mut().pop();
+                Ok(Ty::Mu(name, Box::new(body)))
+            }
             Some(T::RefKw) => {
                 stream.next();
-                Ok(Ty::Ref(Box::new(Self::parse_atomic_type(stream)?)))
+                Ok(Ty::Ref(Box::new(Self::parse_atomic_type(stream, bound)?)))
             }
-            Some(T::LBrace) => Ok(Ty::Record(Self::labelled_types(stream, T::LBrace, T::RBrace)?)),
-            Some(T::LAngle) => Ok(Ty::Variant(Self::labelled_types(stream, T::LAngle, T::RAngle)?)),
-            Some(T::LParen) => delimited(stream, T::LParen, T::RParen, Self::parse_type_stream),
+            Some(T::LBrace) => Ok(Ty::Record(Self::labelled_types(stream, T::LBrace, T::RBrace, bound)?)),
+            Some(T::LAngle) => Ok(Ty::Variant(Self::labelled_types(stream, T::LAngle, T::RAngle, bound)?)),
+            Some(T::LParen) => delimited(stream, T::LParen, T::RParen, |s| Self::parse_type_in(s, bound)),
             Some(T::Ident) => {
                 let known = match stream.peek().map(|t| t.lexeme.as_str()) {
                     Some("Unit") => Some(Ty::Unit),
                     Some("Bool") => Some(Ty::Bool),
                     Some("Top") => Some(Ty::Top),
                     Some("Bot") => Some(Ty::Bot),
+                    Some(name) if bound.borrow().iter().any(|b| b == name) => Some(Ty::Var(name.to_string())),
                     _ => None,
                 };
                 match known {
@@ -256,6 +290,14 @@ impl ExtParser {
             Some(T::RaiseKw) => {
                 stream.next();
                 return Ok(raise(Self::parse_term_stream(stream)?));
+            }
+            Some(kind @ (T::FoldKw | T::UnfoldKw)) => {
+                stream.next();
+                stream.expect(T::LBracket)?;
+                let ann = Self::parse_type_stream(stream)?;
+                stream.expect(T::RBracket)?;
+                let body = Self::parse_term_stream(stream)?;
+                return Ok(if kind == T::FoldKw { fold(ann, body) } else { unfold(ann, body) });
             }
             _ => Self::parse_application(stream)?,
         };

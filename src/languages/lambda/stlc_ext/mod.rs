@@ -1,5 +1,5 @@
 //! `stlc-ext`: o cálculo λ simplesmente tipado com unit, `let`, pares, registros,
-//! variantes, referências, exceções e subtipos, montado dos fragmentos de
+//! variantes, referências, exceções, tipos recursivos e subtipos, montado dos fragmentos de
 //! `crate::features`.
 
 pub mod term;
@@ -44,6 +44,10 @@ pub const EXAMPLES: &[crate::backbone::runtime::language::Example] = &[
     crate::backbone::runtime::language::Example {
         title: "Funções e subtipos de registros",
         source: "(λr:{a: Bool}. r.a) {a = true, b = unit}",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Naturais com tipo recursivo (fold e unfold)",
+        source: "let zero = fold [μN. <zero: Unit, succ: N>] <zero = unit> as <zero: Unit, succ: μN. <zero: Unit, succ: N>> in let isz = λn:μN. <zero: Unit, succ: N>. case unfold [μN. <zero: Unit, succ: N>] n of <zero = u> => true | <succ = m> => false in isz zero",
     },
     crate::backbone::runtime::language::Example {
         title: "Erro de tipo com o trecho culpado",

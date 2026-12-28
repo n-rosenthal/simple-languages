@@ -89,6 +89,13 @@ fn term_flagged(stream: &mut Stream<'_>) -> Parsed<(SpanTree, bool)> {
             }
             return Ok((SpanTree::covering(start, children), false));
         }
+        Some(T::FoldKw | T::UnfoldKw) => {
+            let start = start_of(stream);
+            stream.expect(T::LBracket)?;
+            ExtParser::parse_type_stream(stream)?;
+            stream.expect(T::RBracket)?;
+            return Ok((SpanTree::covering(start, vec![term(stream)?]), false));
+        }
         Some(T::RefKw | T::Bang | T::RaiseKw) => {
             let start = start_of(stream);
             return Ok((SpanTree::covering(start, vec![term(stream)?]), false));
@@ -226,13 +233,16 @@ pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
         match tokens[i].kind {
             T::Lambda => C::Binder,
             T::LetKw | T::InKw | T::CaseKw | T::OfKw | T::AsKw | T::RefKw | T::RaiseKw
-            | T::TryKw | T::CatchKw | T::IfKw | T::ThenKw | T::ElseKw => C::Keyword,
+            | T::TryKw | T::CatchKw | T::IfKw | T::ThenKw | T::ElseKw | T::FoldKw | T::UnfoldKw => C::Keyword,
+            T::Mu => C::Binder,
             T::TrueKw | T::FalseKw | T::UnitKw | T::Int => C::Literal,
             T::Arrow | T::FatArrow | T::ColonEq | T::Bang | T::Star => C::Operator,
             T::Underscore => C::Param,
             T::Ident if is_type_name(&tokens[i]) => C::Type,
             // `λx`, `let x`
-            T::Ident if matches!(before(1), Some(T::Lambda | T::LetKw)) => C::Param,
+            T::Ident if matches!(before(1), Some(T::Lambda | T::LetKw | T::Mu)) => C::Param,
+            // `X` dentro do `μX` que a liga
+            T::Ident if (0..i).any(|j| kind(j) == Some(T::Mu) && tokens.get(j + 1).is_some_and(|t| t.lexeme == tokens[i].lexeme)) => C::Type,
             // o `x` de `<l = x> =>` (e não o de uma etiqueta `<l = x>`)
             T::Ident
                 if before(1) == Some(T::Eq)

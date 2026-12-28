@@ -14,6 +14,7 @@ use crate::backbone::ToLatex;
 use super::exceptions::ExceptionType;
 use super::lambda::{Annotation, ArrowType};
 use super::pairs::ProdType;
+use super::recursive::RecursiveType;
 use super::records::RecordType;
 use super::refs::RefType;
 use super::types::{BoolType, Subtyping, UnitType};
@@ -34,6 +35,10 @@ pub enum Ty {
     Bot,
     /// Acima de todos.
     Top,
+    /// Uma variável de tipo, ligada por um `Mu` (TAPL, cap. 20).
+    Var(String),
+    /// `μX. T`: o tipo recursivo (iso-recursivo: não é igual ao seu desdobramento).
+    Mu(String, Box<Ty>),
 }
 
 impl fmt::Display for Ty {
@@ -48,15 +53,22 @@ impl fmt::Display for Ty {
             Ty::Unit => write!(f, "Unit"),
             Ty::Top => write!(f, "Top"),
             Ty::Bot => write!(f, "Bot"),
-            Ty::Arrow(a, b) if matches!(**a, Ty::Arrow(..)) => write!(f, "({a}) -> {b}"),
+            Ty::Var(name) => write!(f, "{name}"),
+            // o `μ` vai tão à direita quanto der: à esquerda de `->` e de `*` precisa de parênteses
+            Ty::Mu(name, body) => write!(f, "μ{name}. {body}"),
+            Ty::Arrow(a, b) if matches!(**a, Ty::Arrow(..) | Ty::Mu(..)) => write!(f, "({a}) -> {b}"),
             Ty::Arrow(a, b) => write!(f, "{a} -> {b}"),
             Ty::Prod(a, b) => {
-                let left = if matches!(**a, Ty::Arrow(..)) { format!("({a})") } else { a.to_string() };
-                let right =
-                    if matches!(**b, Ty::Arrow(..) | Ty::Prod(..)) { format!("({b})") } else { b.to_string() };
+                let left =
+                    if matches!(**a, Ty::Arrow(..) | Ty::Mu(..)) { format!("({a})") } else { a.to_string() };
+                let right = if matches!(**b, Ty::Arrow(..) | Ty::Prod(..) | Ty::Mu(..)) {
+                    format!("({b})")
+                } else {
+                    b.to_string()
+                };
                 write!(f, "{left} * {right}")
             }
-            Ty::Ref(t) if matches!(**t, Ty::Arrow(..) | Ty::Prod(..)) => write!(f, "ref ({t})"),
+            Ty::Ref(t) if matches!(**t, Ty::Arrow(..) | Ty::Prod(..) | Ty::Mu(..)) => write!(f, "ref ({t})"),
             Ty::Ref(t) => write!(f, "ref {t}"),
             Ty::Record(fields) => write!(f, "{{{}}}", list(fields)),
             Ty::Variant(alts) => write!(f, "<{}>", list(alts)),
@@ -146,6 +158,14 @@ impl RefType for Ty {
         }
     }
 }
+impl RecursiveType for Ty {
+    fn unfolded(&self) -> Option<Self> {
+        match self {
+            Ty::Mu(name, body) if self.free_vars().is_empty() => Some(body.substitute(name, self)),
+            _ => None,
+        }
+    }
+}
 impl ExceptionType for Ty {
     fn bottom() -> Self {
         Ty::Bot
@@ -157,6 +177,71 @@ fn field<'a>(fields: &'a [(String, Ty)], label: &str) -> Option<&'a Ty> {
 }
 
 impl Ty {
+    /// As variáveis de tipo livres.
+    pub fn free_vars(&self) -> std::collections::BTreeSet<String> {
+        use Ty::*;
+        match self {
+            Var(x) => [x.clone()].into(),
+            Mu(x, body) => {
+                let mut vars = body.free_vars();
+                vars.remove(x);
+                vars
+            }
+            Arrow(a, b) | Prod(a, b) => a.free_vars().union(&b.free_vars()).cloned().collect(),
+            Ref(t) => t.free_vars(),
+            Record(fields) | Variant(fields) => fields.iter().flat_map(|(_, t)| t.free_vars()).collect(),
+            Bool | Unit | Bot | Top => Default::default(),
+        }
+    }
+
+    /// `[name ↦ replacement] self`. `replacement` é fechado quando vem de um
+    /// desdobramento, então nenhum `μ` captura nada.
+    pub fn substitute(&self, name: &str, replacement: &Ty) -> Ty {
+        use Ty::*;
+        let go = |t: &Ty| Box::new(t.substitute(name, replacement));
+        match self {
+            Var(x) if x == name => replacement.clone(),
+            Mu(x, _) if x == name => self.clone(),
+            Mu(x, body) => Mu(x.clone(), go(body)),
+            Arrow(a, b) => Arrow(go(a), go(b)),
+            Prod(a, b) => Prod(go(a), go(b)),
+            Ref(t) => Ref(go(t)),
+            Record(fields) => Record(fields.iter().map(|(l, t)| (l.clone(), t.substitute(name, replacement))).collect()),
+            Variant(alts) => Variant(alts.iter().map(|(l, t)| (l.clone(), t.substitute(name, replacement))).collect()),
+            Var(_) | Bool | Unit | Bot | Top => self.clone(),
+        }
+    }
+
+    /// Igualdade a menos de renomear as variáveis ligadas por `μ`.
+    pub fn alpha_eq(&self, other: &Ty) -> bool {
+        fn go<'a>(a: &'a Ty, b: &'a Ty, env: &mut Vec<(&'a str, &'a str)>) -> bool {
+            use Ty::*;
+            match (a, b) {
+                (Var(x), Var(y)) => match env.iter().rev().find(|(l, r)| l == x || r == y) {
+                    Some((l, r)) => l == x && r == y,
+                    None => x == y,
+                },
+                (Mu(x, s), Mu(y, t)) => {
+                    env.push((x, y));
+                    let same = go(s, t, env);
+                    env.pop();
+                    same
+                }
+                (Arrow(a1, a2), Arrow(b1, b2)) | (Prod(a1, a2), Prod(b1, b2)) => {
+                    go(a1, b1, env) && go(a2, b2, env)
+                }
+                (Ref(s), Ref(t)) => go(s, t, env),
+                (Record(x), Record(y)) | (Variant(x), Variant(y)) => {
+                    x.len() == y.len()
+                        && x.iter().zip(y).all(|((l, s), (m, t))| l == m && go(s, t, env))
+                }
+                (Bool, Bool) | (Unit, Unit) | (Bot, Bot) | (Top, Top) => true,
+                _ => false,
+            }
+        }
+        go(self, other, &mut Vec::new())
+    }
+
     /// O maior tipo que serve onde qualquer um dos dois serve (o `∧` de TAPL 16.3).
     pub fn meet(a: &Ty, b: &Ty) -> Option<Ty> {
         use Ty::*;
@@ -210,7 +295,7 @@ impl Subtyping for Ty {
     fn is_subtype_of(&self, other: &Self) -> bool {
         use Ty::*;
         match (self, other) {
-            (a, b) if a == b => true,
+            (a, b) if a == b || a.alpha_eq(b) => true,
             (_, Top) | (Bot, _) => true,
             (Arrow(a1, a2), Arrow(b1, b2)) => b1.is_subtype_of(a1) && a2.is_subtype_of(b2),
             (Prod(a1, a2), Prod(b1, b2)) => a1.is_subtype_of(b1) && a2.is_subtype_of(b2),
@@ -275,6 +360,16 @@ impl Subtyping for Ty {
         })
     }
 }
+/// `μname. body`
+pub fn mu(name: &str, body: Ty) -> Ty {
+    Ty::Mu(name.to_string(), Box::new(body))
+}
+
+/// A variável de tipo `name`.
+pub fn tvar(name: &str) -> Ty {
+    Ty::Var(name.to_string())
+}
+
 pub fn variant_ty(mut alts: Vec<(&str, Ty)>) -> Ty {
     alts.sort_by(|a, b| a.0.cmp(b.0));
     Ty::Variant(alts.into_iter().map(|(l, t)| (l.to_string(), t)).collect())
