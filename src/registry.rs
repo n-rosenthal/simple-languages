@@ -15,6 +15,7 @@ use crate::languages::lambda::untyped::{
 use crate::languages::lambda::nameless::{NamelessTermsName, NamelessTermsNormal, NamelessTermsValue};
 use crate::languages::lambda::stlc_ext::ext_language::{StlcExtRunner, StlcExtSession};
 use crate::languages::lambda::stlc::{Stlc, StlcRtl};
+use crate::languages::lambda::system_f::SystemF;
 
 type MakeRunner = fn() -> Box<dyn Runner>;
 type MakeSession = fn() -> Box<dyn Interpreter>;
@@ -80,6 +81,7 @@ const ENTRIES: &[LanguageEntry] = &[
     // Família: stlc
     entry::<Stlc>(),
     entry::<StlcRtl>(),
+    entry::<SystemF>(),
     LanguageEntry {
         name: "stlc-ext",
         family: "lambda",

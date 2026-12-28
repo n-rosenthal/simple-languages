@@ -119,6 +119,7 @@ Se uma política varia, passe-a como argumento (=order: fn(Construct) -> Order=,
 | =lambda.rs=       | =x  λx. t  t t=                   | binders via =Syntax=; =Strategy= como política     |
 | =fix.rs=          | =fix t=                           | =letrec= é açúcar do parser                        |
 | =recursive.rs=    | =fold [T] t  unfold [T] t=        | =RecursiveType::unfolded=; μ-tipos iso-recursivos |
+| =poly.rs=         | =ΛX. t  t [T]=                    | =PolyType=, =TypeSyntax::substitute_type=          |
 | =core.rs=         | —                                 | =ValueRule=, =EvalError<T>=, =TypeError<Ty>=        |
 | =spans.rs=        | —                                 | nós do parser para =SpanTree=                      |
 
@@ -280,3 +281,12 @@ O monolito (=ExtTerm=, =ExtType=, =extensions.rs=, =ext_syntax.rs=, =ext_bridge.
 - Posições (=stlc_ext/spans.rs=): um segundo parser, com os mesmos combinadores, devolve uma =SpanTree= no lugar do =Term=. A árvore tem a forma de =Syntax::children= (e não a do =outline=: o outline de um registro tem um nível a mais, o do rótulo), porque os caminhos dos erros contam filhos assim. =shape_matches= confere a árvore contra o termo; se divergirem, o erro sai sem a posição, com o subtermo (=at: …=). Com a posição, o erro de tipo ou de avaliação mostra a linha do fonte com =^= sob o culpado. =highlights= classifica os tokens (palavra-chave, binder, parâmetro, tipo, literal…); o =x= de =<l = x> =>= é parâmetro, o de uma etiqueta =<l = x>= é variável.
 - Relatório para a página (=stlc_ext/report.rs=): o mesmo JSON do relatório genérico (=term=, =tokens=, =ast=, =type=, =small=, =big=, =laws=), de modo que =report-view.js= não tem código próprio desta linguagem; usa os mesmos auxiliares de =backbone::render::report=. O =ast= tem a forma de =Syntax::children= (a dos caminhos dos redexes e dos erros), com a posição de cada nó quando o parser com spans concorda com o termo. O armazenamento aparece como =store= nos estados do passo pequeno e no fim do big-step, e a página o mostra como =μ = {…}=. Um termo com endereços (=@0=) não se relê, então os passos depois de um =ref= ficam sem posições e usam o =focus= (o trecho que mudou no texto impresso). Antes disso, o relatório era um resumo (=type= e =result= como texto) que a página não sabia exibir.
 - Ficou de fora: a derivação do passo pequeno em LaTeX; =compile=/=machine= (a máquina de pilha não cobre referências, exceções nem variantes).
+
+* System F: uma linguagem nova, não um fragmento a mais
+=system-f= (=languages/lambda/system_f/=, TAPL cap. 23) fica na família =lambda= ao lado de =stlc= e =stlc-ext=, com o seu próprio tipo =Type= (=Bool=, variáveis de tipo, =→=, =∀X. T=) e sem subtipos. O fragmento =Polymorphism<T, A>= (=features/poly.rs=) é reutilizável: dois nós, =ΛX. t= e =t [T]=.
+- *Opção A: o backbone não mudou.* A novidade é uma segunda substituição, de /tipos em termos/ (=[X ↦ T] t=). O trait =TypeSyntax<A>=, vizinho de =Syntax=, pede só =own_types= e =map_own_types= (as anotações do nó, não as dos filhos); a substituição vem pronta, com a sombra de =ΛX= e a renomeação do binder quando ele capturaria uma variável livre de =T=. =Syntax::binder= continua ligando só variáveis de /termo/.
+- *A tipagem leva as variáveis de tipo em escopo* (=Δ=), além de Γ: =λx:Boool. x= é o erro =unbound type variable=, e não um tipo base novo como em =stlc=. =T-TAbs= renomeia a =ΛX= que faria sombra a um =X= de fora (=λx:X. ΛX. x : X → ∀X1. X=).
+- *Tipos se comparam módulo α*: =Subtyping for Type= é a α-equivalência, então =T-App= aceita =∀Y. Y→Y= onde se pede =∀X. X→X=.
+- *Semântica*: call-by-value; =ΛX. t= é valor e não se reduz sob =Λ=. =E-TApp= (congruência) e =E-TAppTAbs=; no passo grande, =E-TAbs= e =E-TApp= com duas premissas.
+- *Sintaxe*: =ΛX. t= (ou =/\X. t=), =forall X. T= (ou =∀=), =t [T]= pós-fixo, associando à esquerda junto com a aplicação (=f [T] x= é =(f [T]) x=).
+- *Limite*: a α-equivalência de /termos/ não renomeia variáveis de tipo (=same_node= de =ΛX= compara o nome); as comparações de tipos usam =alpha_eq=. Sem compilação para a máquina virtual e sem =nameless=.

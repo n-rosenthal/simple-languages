@@ -18,6 +18,7 @@ pub mod ty;
 pub mod exceptions;
 pub mod fix;
 pub mod recursive;
+pub mod poly;
 #[cfg(test)]
 pub(crate) mod toy;
 pub mod operators;

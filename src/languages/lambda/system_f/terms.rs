@@ -1,0 +1,253 @@
+//! Termos de System F (TAPL, cap. 23): `Bools` + `Lambda` anotado + `Poly`.
+//!
+//! `t ::= x | λx:T. t | t t | true | false | if t then t else t | ΛX. t | t [T]`
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use crate::backbone::render::outline::Outline;
+use crate::backbone::semantics::substitution::NamedSubstitutionTerm;
+use crate::backbone::syntax::binders::{Binder, Syntax};
+use crate::backbone::ToLatex;
+use crate::features::bools::{
+    children_bools, fmt_bools, latex_bools, outline_bools, rebuild_bools, same_node_bools, Bools, HasBools,
+};
+use crate::features::lambda::{
+    as_var_lambda, binder_lambda, children_lambda, fmt_lambda, latex_lambda, outline_lambda,
+    rebuild_lambda, same_node_lambda, HasLambda, Lambda,
+};
+use crate::features::poly::{
+    children_poly, fmt_poly, latex_poly, map_own_types_poly, outline_poly, own_types_poly,
+    rebuild_poly, same_node_poly, HasPoly, Poly, TypeSyntax,
+};
+use crate::features::term::FamilyTerm;
+
+use super::types::Type;
+
+/// A construção cuja ordem de visita a linguagem parametriza (só há a aplicação).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Construct {
+    App,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Term {
+    Bool(Bools<Term>),
+    Lam(Lambda<Term, Type>),
+    Poly(Poly<Term, Type>),
+}
+
+impl HasBools for Term {
+    fn from_bools(node: Bools<Self>) -> Self {
+        Self::Bool(node)
+    }
+    fn as_bools(&self) -> Option<&Bools<Self>> {
+        match self {
+            Self::Bool(node) => Some(node),
+            _ => None,
+        }
+    }
+}
+
+impl HasLambda<Type> for Term {
+    fn from_lambda(node: Lambda<Self, Type>) -> Self {
+        Self::Lam(node)
+    }
+    fn as_lambda(&self) -> Option<&Lambda<Self, Type>> {
+        match self {
+            Self::Lam(node) => Some(node),
+            _ => None,
+        }
+    }
+}
+
+impl HasPoly<Type> for Term {
+    fn from_poly(node: Poly<Self, Type>) -> Self {
+        Self::Poly(node)
+    }
+    fn as_poly(&self) -> Option<&Poly<Self, Type>> {
+        match self {
+            Self::Poly(node) => Some(node),
+            _ => None,
+        }
+    }
+}
+
+impl FamilyTerm for Term {
+    /// Valores: `true`, `false`, `λx:T. t` e `ΛX. t`.
+    fn is_value(&self) -> bool {
+        matches!(
+            self,
+            Term::Bool(Bools::True | Bools::False)
+                | Term::Lam(Lambda::Abs { .. })
+                | Term::Poly(Poly::TyAbs { .. })
+        )
+    }
+
+    fn is_atom(&self) -> bool {
+        matches!(self, Term::Lam(Lambda::Var(_)) | Term::Bool(Bools::True | Bools::False))
+    }
+
+    /// `λ`, `Λ` e `if` se estendem o mais à direita possível.
+    fn is_open(&self) -> bool {
+        matches!(
+            self,
+            Term::Lam(Lambda::Abs { .. }) | Term::Bool(Bools::If(..)) | Term::Poly(Poly::TyAbs { .. })
+        )
+    }
+}
+
+impl Term {
+    pub fn variable(name: impl Into<String>) -> Self {
+        Self::Lam(Lambda::Var(name.into()))
+    }
+
+    pub fn boolean(value: bool) -> Self {
+        Self::Bool(if value { Bools::True } else { Bools::False })
+    }
+
+    pub fn if_then_else(condition: Term, then_branch: Term, else_branch: Term) -> Self {
+        Self::Bool(Bools::If(Box::new(condition), Box::new(then_branch), Box::new(else_branch)))
+    }
+
+    pub fn lambda(param: impl Into<String>, ty: Type, body: Term) -> Self {
+        Self::Lam(Lambda::Abs { param: param.into(), ann: ty, body: Box::new(body) })
+    }
+
+    pub fn app(func: Term, arg: Term) -> Self {
+        Self::Lam(Lambda::App { func: Box::new(func), arg: Box::new(arg) })
+    }
+
+    /// `ΛX. t`
+    pub fn ty_abs(param: impl Into<String>, body: Term) -> Self {
+        Self::Poly(Poly::TyAbs { param: param.into(), body: Box::new(body) })
+    }
+
+    /// `t [T]`
+    pub fn ty_app(func: Term, arg: Type) -> Self {
+        Self::Poly(Poly::TyApp { func: Box::new(func), arg })
+    }
+
+    pub fn is_value(&self) -> bool {
+        FamilyTerm::is_value(self)
+    }
+
+    pub fn free_vars(&self) -> BTreeSet<String> {
+        Syntax::free_vars(self)
+    }
+
+    /// `[name ↦ replacement] self` (termos em termos).
+    pub fn substitute(&self, name: &str, replacement: &Term) -> Term {
+        Syntax::substitute(self, name, replacement)
+    }
+
+    /// `[X ↦ ty] self` (tipos em termos): ver [`TypeSyntax::substitute_type`].
+    pub fn substitute_type(&self, name: &str, ty: &Type) -> Term {
+        TypeSyntax::substitute_type(self, name, ty)
+    }
+
+    pub fn alpha_eq(&self, other: &Term) -> bool {
+        Syntax::alpha_eq(self, other)
+    }
+
+    pub fn outline(&self) -> Outline {
+        match self {
+            Term::Bool(node) => outline_bools(node, &|t: &Term| t.outline()),
+            Term::Lam(node) => outline_lambda(node, &|t: &Term| t.outline()),
+            Term::Poly(node) => outline_poly(node, &|t: &Term| t.outline()),
+        }
+    }
+}
+
+impl Syntax for Term {
+    fn as_var(&self) -> Option<&str> {
+        match self {
+            Term::Lam(node) => as_var_lambda(node),
+            _ => None,
+        }
+    }
+
+    fn var(name: String) -> Self {
+        Term::variable(name)
+    }
+
+    fn children(&self) -> Vec<&Term> {
+        match self {
+            Term::Bool(node) => children_bools(node),
+            Term::Lam(node) => children_lambda(node),
+            Term::Poly(node) => children_poly(node),
+        }
+    }
+
+    /// Só as variáveis de *termo* ligam aqui; `ΛX` liga uma variável de tipo
+    /// (ver [`TypeSyntax`]).
+    fn binder(&self) -> Option<Binder<'_>> {
+        match self {
+            Term::Lam(node) => binder_lambda(node),
+            _ => None,
+        }
+    }
+
+    fn rebuild(&self, binder: Option<String>, children: Vec<Term>) -> Term {
+        match self {
+            Term::Bool(node) => rebuild_bools(node, children),
+            Term::Lam(node) => rebuild_lambda(node, binder, children),
+            Term::Poly(node) => rebuild_poly(node, children),
+        }
+    }
+
+    fn same_node(&self, other: &Term) -> bool {
+        match (self, other) {
+            (Term::Bool(a), Term::Bool(b)) => same_node_bools(a, b),
+            (Term::Lam(a), Term::Lam(b)) => same_node_lambda(a, b),
+            (Term::Poly(a), Term::Poly(b)) => same_node_poly(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl TypeSyntax<Type> for Term {
+    fn own_types(&self) -> Vec<&Type> {
+        match self {
+            Term::Lam(Lambda::Abs { ann, .. }) => vec![ann],
+            Term::Poly(node) => own_types_poly(node),
+            _ => vec![],
+        }
+    }
+
+    fn map_own_types(&self, f: &dyn Fn(&Type) -> Type) -> Term {
+        match self {
+            Term::Lam(Lambda::Abs { param, ann, body }) => {
+                Term::Lam(Lambda::Abs { param: param.clone(), ann: f(ann), body: body.clone() })
+            }
+            Term::Poly(node) => map_own_types_poly(node, f),
+            other => other.clone(),
+        }
+    }
+}
+
+impl NamedSubstitutionTerm for Term {
+    fn substitute_name(&self, name: &str, replacement: &Term) -> Term {
+        self.substitute(name, replacement)
+    }
+}
+
+impl fmt::Display for Term {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Term::Bool(node) => fmt_bools(node, f),
+            Term::Lam(node) => fmt_lambda(node, f),
+            Term::Poly(node) => fmt_poly(node, f),
+        }
+    }
+}
+
+impl ToLatex for Term {
+    fn to_latex(&self) -> String {
+        match self {
+            Term::Bool(node) => latex_bools(node),
+            Term::Lam(node) => latex_lambda(node),
+            Term::Poly(node) => latex_poly(node),
+        }
+    }
+}
