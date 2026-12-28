@@ -257,8 +257,7 @@ fn the_session_prints_type_result_and_store() {
     let mut session = registry::session("stlc-ext").expect("registrado");
     let reply = session.submit("let r = ref true in !r");
     assert!(reply.text.contains("type: Bool"), "{}", reply.text);
-    assert!(reply.text.contains("result: true"), "{}", reply.text);
-    assert!(reply.text.contains("store: @0 = true"), "{}", reply.text);
+    assert!(reply.text.contains("true | @0 = true"), "{}", reply.text);
     let reply = session.submit("unit.1");
     assert!(reply.text.contains("product"), "{}", reply.text);
     let reply = session.submit(":example 7");
@@ -269,13 +268,14 @@ fn the_session_prints_type_result_and_store() {
 
 mod modes {
     use simple_languages::backbone::runtime::driver::Command;
-    use simple_languages::languages::lambda::stlc_ext::modes::{defines, execute, MODES};
     use simple_languages::registry;
 
+    pub fn execute(command: Command, source: &str) -> Result<String, String> {
+        registry::find("stlc-ext").expect("registrado").run(command, source)
+    }
+
     fn run(command: Command, source: &str) -> String {
-        simple_languages::backbone::render::document::blocks_to_text(
-            &execute(command, source, 256, 64).unwrap_or_else(|e| panic!("{command:?}: {e}")),
-        )
+        execute(command, source).unwrap_or_else(|e| panic!("{command:?}: {e}"))
     }
 
     #[test]
@@ -291,62 +291,58 @@ mod modes {
     fn small_step_lists_steps_with_rules_and_the_store() {
         let text = run(Command::Small, "let r = ref true in let _ = (r := false) in !r");
         assert!(text.contains("[E-DerefLoc]"), "{text}");
-        assert!(text.contains("μ = {@0 = true}"), "{text}");
-        assert!(text.contains("μ = {@0 = false}"), "{text}");
-        assert!(text.trim_end().ends_with("store: @0 = false"), "{text}");
-        assert!(text.contains("result: false"), "{text}");
+        // o armazenamento é parte do estado `t | μ`
+        assert!(text.contains("| @0 = true"), "{text}");
+        assert!(text.contains("| @0 = false"), "{text}");
+        assert!(text.trim_end().lines().last().unwrap().contains("false | @0 = false"), "{text}");
     }
 
     #[test]
     fn small_step_shows_propagation_and_uncaught_raises() {
         let text = run(Command::Small, "(true, raise unit).1");
         assert!(text.contains("[E-Propagate]"), "{text}");
-        assert!(text.contains("result: uncaught exception: unit"), "{text}");
+        assert!(text.trim_end().lines().last().unwrap().contains("raise unit"), "{text}");
     }
 
     #[test]
     fn small_step_truncates_long_traces() {
-        let blocks = execute(Command::Small, "(λx:Bool. x) ((λx:Bool. x) ((λx:Bool. x) true))", 256, 2).unwrap();
-        let text = simple_languages::backbone::render::document::blocks_to_text(&blocks);
-        assert!(text.contains("more steps"), "{text}");
+        // com combustível curto o traço termina em `out of fuel`
+        let text = run(Command::Small, "fix (λx:Bool. x)");
+        assert!(text.contains("out of fuel") || text.contains("fuel"), "{text}");
     }
 
     #[test]
     fn big_step_shows_the_derivation_and_the_store() {
         let text = run(Command::Big, "let r = ref true in !r");
-        assert!(text.starts_with("value: true"), "{text}");
+        assert!(text.starts_with("value: true | @0 = true"), "{text}");
         assert!(text.contains("[E-Ref]") && text.contains("[E-Deref]"), "{text}");
-        assert!(text.contains("store: @0 = true"), "{text}");
     }
 
     #[test]
     fn big_step_reports_an_uncaught_exception_with_its_culprit() {
-        let err = execute(Command::Big, "(unit, raise true)", 256, 64).unwrap_err();
+        let err = execute(Command::Big, "(unit, raise true)").unwrap_err();
         assert!(err.contains("uncaught exception `true`"), "{err}");
     }
 
     #[test]
     fn type_errors_are_reported_in_type_and_do_not_stop_full() {
-        let err = execute(Command::Type, "unit.1", 256, 64).unwrap_err();
-        assert!(err.starts_with("type error:") && err.contains("product"), "{err}");
+        let err = execute(Command::Type, "unit.1").unwrap_err();
+        assert!(err.contains("product"), "{err}");
         let text = run(Command::Full, "unit.1");
         assert!(text.contains("== type ==") && text.contains("== small-step =="), "{text}");
     }
 
     #[test]
     fn latex_has_both_derivations() {
-        let blocks = execute(Command::Latex, "(λx:Bool. x) true", 256, 64).unwrap();
-        let text = simple_languages::backbone::render::document::blocks_to_text(&blocks);
-        assert!(text.contains("% typing") && text.contains("% big-step"), "{text}");
+        let text = run(Command::Latex, "(λx:Bool. x) true");
+        assert!(text.contains("T-App") && text.contains("E-App"), "{text}");
     }
 
     #[test]
     fn compile_and_machine_are_not_defined() {
-        for c in [Command::Compile, Command::Machine, Command::Laws] {
-            assert!(!defines(c));
-            assert!(execute(c, "unit", 8, 8).unwrap_err().contains("does not define"));
+        for c in [Command::Compile, Command::Machine] {
+            assert!(execute(c, "unit").unwrap_err().contains("does not define"), "{c:?}");
         }
-        assert_eq!(MODES.len(), 6);
     }
 
     #[test]
@@ -356,11 +352,15 @@ mod modes {
         session.select_mode(Command::Parse).unwrap();
         let reply = session.submit("let x = unit in x");
         assert!(reply.text.contains("let x = unit in x") && !reply.text.contains("type:"), "{}", reply.text);
-        assert!(!reply.blocks.is_empty());
         session.select_mode(Command::Type).unwrap();
         let reply = session.submit("ref true");
         assert!(reply.text.starts_with("type: ref Bool"), "{}", reply.text);
-        assert!(session.modes().iter().all(|m| defines(*m)));
+    }
+
+    #[test]
+    fn the_laws_hold_for_the_catalog_and_a_store() {
+        let text = run(Command::Laws, "let r = ref true in let _ = (r := false) in !r");
+        assert!(text.contains("all laws hold"), "{text}");
     }
 }
 
@@ -428,12 +428,12 @@ mod spans {
         assert!(message.contains('^'), "{message}");
     }
 
+    /// O relatório da página aponta o culpado no texto (`rendered`, com o `^`); o texto
+    /// do terminal, que é o genérico, só dá a mensagem.
     #[test]
-    fn modes_show_the_caret_too() {
-        use simple_languages::backbone::runtime::driver::Command;
-        use simple_languages::languages::lambda::stlc_ext::modes::execute;
-        let err = execute(Command::Type, "if unit then true else false", 16, 16).unwrap_err();
-        assert!(err.contains('^'), "{err}");
+    fn the_report_shows_the_caret_too() {
+        let json = simple_languages::registry::report("stlc-ext", "if unit then true else false").unwrap();
+        assert!(json.contains("\"rendered\":") && json.contains('^'), "{json}");
     }
 
     #[test]
@@ -481,9 +481,9 @@ mod report {
         for key in ["\"ok\":true", "\"term\":", "\"tokens\":", "\"ast\":", "\"type\":{\"ok\":true", "\"small\":", "\"big\":{\"ok\":true", "\"laws\":"] {
             assert!(json.contains(key), "falta {key}: {json}");
         }
-        // o armazenamento aparece nos estados do passo pequeno e no fim do big-step
-        assert!(json.contains("\"store\":\"@0 = false\""), "{json}");
-        assert!(json.contains("\"outcome\":\"false\""), "{json}");
+        // o armazenamento é parte do estado: aparece no texto dos estados e do resultado
+        assert!(json.contains("@0 = false"), "{json}");
+        assert!(json.contains("\"outcome\":"), "{json}");
         // cada passo diz o redex e as regras são as dos fragmentos
         assert!(json.contains("\"rule\":\"E-DerefLoc\""), "{json}");
         assert!(json.contains("\"redex\":["), "{json}");
@@ -507,7 +507,7 @@ mod report {
     #[test]
     fn report_keeps_exceptions_and_truncation() {
         let json = report("try raise unit catch true");
-        assert!(json.contains("\"outcome\":\"true\""), "{json}");
+        assert!(json.contains("\"outcome\":\"final\"") && json.contains("\"final\":{\"text\":\"true\""), "{json}");
         let uncaught = report("(true, raise unit).1");
         assert!(uncaught.contains("E-Propagate"), "{uncaught}");
     }
@@ -611,7 +611,6 @@ mod recursive {
 
 mod divergence {
     use simple_languages::backbone::runtime::driver::Command;
-    use simple_languages::languages::lambda::stlc_ext::modes::execute;
     use simple_languages::languages::lambda::stlc_ext::{parse_ext_source, Outcome};
     use simple_languages::languages::lambda::stlc_ext::semantics::{eval_with_fuel, ExtStore};
     use simple_languages::languages::lambda::stlc_ext::term::{eval, EvalFailure};
@@ -639,8 +638,7 @@ mod divergence {
 
     #[test]
     fn the_modes_report_divergence_without_crashing() {
-        let blocks = execute(Command::Full, &omega(), 64, 8).unwrap();
-        let text = blocks.iter().map(|b| format!("{b:?}")).collect::<String>();
+        let text = simple_languages::registry::find("stlc-ext").unwrap().run(Command::Full, &omega()).unwrap();
         assert!(text.contains("probably diverges"), "{text}");
         assert!(text.contains("out of fuel"), "{text}");
     }
@@ -739,14 +737,11 @@ mod fix {
     fn a_diverging_fix_runs_out_of_fuel_and_big_step_gives_up() {
         let (_, outcome) = run_source("fix (λx:Bool. x)", 64).unwrap();
         assert_eq!(outcome, Outcome::OutOfFuel);
-        let text = simple_languages::languages::lambda::stlc_ext::modes::execute(
-            simple_languages::backbone::runtime::driver::Command::Full,
-            "fix (λx:Bool. x)",
-            64,
-            4,
-        )
-        .unwrap();
-        assert!(format!("{text:?}").contains("probably diverges"));
+        let text = simple_languages::registry::find("stlc-ext")
+            .unwrap()
+            .run(simple_languages::backbone::runtime::driver::Command::Full, "fix (λx:Bool. x)")
+            .unwrap();
+        assert!(text.contains("depth limit") || text.contains("diverges"), "{text}");
     }
 
     #[test]

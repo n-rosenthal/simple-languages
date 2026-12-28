@@ -282,7 +282,6 @@ function stepper(small, { onRuleClick, onIncreaseFuel, bindings, tokens } = {}) 
     const termCode = highlighted(state.text, range, "rv-mark", stepTokens);
     view.append(el("div", { class: "rv-state-text" }, termCode));
     view.append(math(el("div", { class: "rv-state" }), state));
-    if (state.store) view.append(el("div", { class: "rv-muted" }, `μ = {${state.store}}`));
 
     if (prev) {
       const before = slice(prev.from.text, prev.redex_span ?? prev.focus);
@@ -392,7 +391,7 @@ const TABS = [
     ? el("div", {}, math(el("div"), r.type.type), tree(r.type.tree, ctx.onRuleClick))
     : el("pre", { class: "rv-error" }, r.type.rendered ?? r.type.error)],
   ["big", "Big-step", (r, ctx) => r.big.ok
-    ? el("div", {}, math(el("div"), r.big.value), r.big.store ? el("div", { class: "rv-muted" }, `μ = {${r.big.store}}`) : "", tree(r.big.tree, ctx.onRuleClick))
+    ? el("div", {}, math(el("div"), r.big.value), tree(r.big.tree, ctx.onRuleClick))
     : el("pre", { class: "rv-error" }, r.big.rendered ?? r.big.error)],
   ["machine", "Máquina", (r, ctx) => r.machine.ok
     ? machineBlocks(r.machine, ctx)

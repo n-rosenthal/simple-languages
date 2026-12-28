@@ -54,6 +54,16 @@ pub trait Typing {
         Self::check(term).is_ok()
     }
 
+    /// O tipo depois de um passo (`after`) serve no lugar do de antes (`before`)?
+    /// Preservação (TAPL 9.3.9) pede igualdade; com subtipos, pede `after <: before`
+    /// (um `if` de tipo `{a: Bool}` pode passar a um registro com mais campos).
+    fn preserves(before: &Self::Type, after: &Self::Type) -> bool
+    where
+        Self::Type: PartialEq,
+    {
+        before == after
+    }
+
     /// As regras de tipagem aplicadas em ordem pós-fixada.
     fn rules() -> &'static [Self::Rule] { <Self::Rule as Rule>::all() }
 }

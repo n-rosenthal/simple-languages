@@ -73,8 +73,8 @@ Cada linguagem escreve ~15 linhas de =match= por semântica.
 Depende do resultado do /trial/ (já satisfeito). Fragmentos candidatos:
 - [ ] =Lambda= (variável, abstração, aplicação) com binders e contexto
 - [ ] =Let=, =Unit=, =Pairs=, =Records=, =Variants=, =Refs=, =Exceptions=
-- [ ] =stlc-ext= com tipagem, small-step e big-step no backbone (a compilação fica para depois)
-- [ ] leis genéricas: =case= exaustivo, tipagem de store, =raise= não capturado como resultado final, preservação módulo subtipagem
+- [X] =stlc-ext= com tipagem, small-step e big-step no backbone (a compilação fica para depois)
+- [ ] leis genéricas: =case= exaustivo, =raise= não capturado como resultado do passo grande (tipagem de store e preservação módulo subtipagem: feitos)
 
 ** TODO Alinhar o =specgen= ao backbone real
 Hoje o backbone do gerador é um /stub/.

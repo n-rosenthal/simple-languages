@@ -13,7 +13,7 @@ use crate::languages::lambda::untyped::{
     LambdaRtl as LambdaCallByValueRtl, LambdaValue as LambdaCallByValue,
 };
 use crate::languages::lambda::nameless::{NamelessTermsName, NamelessTermsNormal, NamelessTermsValue};
-use crate::languages::lambda::stlc_ext::ext_language::{StlcExtRunner, StlcExtSession};
+use crate::languages::lambda::stlc_ext::ext_language::StlcExt;
 use crate::languages::lambda::stlc::{Stlc, StlcRtl};
 use crate::languages::lambda::system_f::SystemF;
 
@@ -57,13 +57,6 @@ const fn entry<L: crate::backbone::runtime::language::Language + 'static>() -> L
     }
 }
 
-fn stlc_ext_runner() -> Box<dyn Runner> {
-    Box::new(StlcExtRunner)
-}
-
-fn stlc_ext_session() -> Box<dyn Interpreter> {
-    Box::new(StlcExtSession::default())
-}
 
 const ENTRIES: &[LanguageEntry] = &[
     // Família: arith
@@ -82,15 +75,7 @@ const ENTRIES: &[LanguageEntry] = &[
     entry::<Stlc>(),
     entry::<StlcRtl>(),
     entry::<SystemF>(),
-    LanguageEntry {
-        name: "stlc-ext",
-        family: "lambda",
-        family_title: "Simply Typed Lambda Calculus",
-        description: "simply typed lambda calculus with unit, let, pairs, records, variants, refs, exceptions and subtyping",
-        axes: crate::languages::lambda::stlc_ext::ext_language::StlcExt::axes(),
-        make_runner: stlc_ext_runner,
-        make_session: stlc_ext_session,
-    },
+    entry::<StlcExt>(),
     // Família: lambda (De Bruijn)
     entry::<NamelessTermsValue>(),
     entry::<NamelessTermsName>(),

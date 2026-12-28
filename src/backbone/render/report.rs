@@ -100,11 +100,11 @@ fn text(value: impl Display) -> Json {
     Json::string(&value.to_string())
 }
 
-pub(crate) fn math(value: &(impl Display + ToLatex)) -> Json {
+fn math(value: &(impl Display + ToLatex)) -> Json {
     Json::object([("text", text(value)), ("latex", Json::string(&value.to_latex()))])
 }
 
-pub(crate) fn derivation_json<J: Display + ToLatex, R: Rule>(d: &Derivation<J, R>) -> Json {
+fn derivation_json<J: Display + ToLatex, R: Rule>(d: &Derivation<J, R>) -> Json {
     Json::object([
         ("rule", Json::string(d.rule.name())),
         ("conclusion", math(&d.conclusion)),
@@ -114,7 +114,7 @@ pub(crate) fn derivation_json<J: Display + ToLatex, R: Rule>(d: &Derivation<J, R
 
 /// O intervalo `[start, end)` (em `char`s) de `a` que difere de `b`, tirados
 /// o prefixo e o sufixo comuns. `None` se os textos são iguais.
-pub(crate) fn changed_range(a: &str, b: &str) -> Option<(usize, usize)> {
+fn changed_range(a: &str, b: &str) -> Option<(usize, usize)> {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
@@ -133,7 +133,7 @@ pub(crate) fn changed_range(a: &str, b: &str) -> Option<(usize, usize)> {
 }
 
 /// O AST em JSON; o nó em `redex` (se houver) leva `\"redex\": true`.
-pub(crate) fn outline_json(node: &Outline, redex: Option<&[usize]>, spans: Option<&SpanTree>) -> Json {
+fn outline_json(node: &Outline, redex: Option<&[usize]>, spans: Option<&SpanTree>) -> Json {
     let mut fields = vec![("label", Json::string(&node.label))];
     if let Some(tree) = spans {
         fields.push(("span", span_json(tree.span)));
@@ -152,7 +152,7 @@ pub(crate) fn outline_json(node: &Outline, redex: Option<&[usize]>, spans: Optio
     Json::object(fields)
 }
 
-pub(crate) fn span_json(span: Span) -> Json {
+fn span_json(span: Span) -> Json {
     Json::object([("start", Json::number(span.start)), ("end", Json::number(span.end))])
 }
 
@@ -168,7 +168,7 @@ impl Diagnostic for At<'_> {
     }
 }
 
-pub(crate) fn focus_json(range: Option<(usize, usize)>) -> Json {
+fn focus_json(range: Option<(usize, usize)>) -> Json {
     match range {
         Some((start, end)) => {
             Json::object([("start", Json::number(start)), ("end", Json::number(end))])
@@ -178,11 +178,7 @@ pub(crate) fn focus_json(range: Option<(usize, usize)>) -> Json {
 }
 
 fn syntax_diagnostic<L: Language>(source: &str, error: &L::SyntaxError) -> Json {
-    diagnostic_json(source, error)
-}
-
-/// O diagnóstico de um erro de sintaxe, com a posição se ele a tem.
-pub(crate) fn diagnostic_json(source: &str, diagnostic: &dyn Diagnostic) -> Json {
+    let diagnostic: &dyn Diagnostic = error;
     let map = SourceMap::new(source);
     let mut fields = vec![
         ("stage", Json::string("syntax")),
@@ -221,7 +217,7 @@ fn family_json<L: Language>() -> Json {
 }
 
 
-pub(crate) fn path_json(path: &[usize]) -> Json {
+fn path_json(path: &[usize]) -> Json {
     Json::array(path.iter().map(|&idx| Json::number(idx)))
 }
 
@@ -300,7 +296,7 @@ pub fn report_json<L: Language>(source: &str, options: &Options) -> String {
 /// Acrescenta a `fields` onde o erro aconteceu: o caminho do subtermo
 /// culpado e, havendo spans que concordam com o AST, o trecho do texto, a
 /// linha e a coluna e o `rendered` com o `^` sob o culpado.
-pub(crate) fn locate_error(
+fn locate_error(
     fields: &mut Vec<(&'static str, Json)>,
     message: &str,
     path: Option<Vec<usize>>,
@@ -320,7 +316,7 @@ pub(crate) fn locate_error(
 }
 
 /// Um erro de `stage` (`"big-step"`, `"compile"`), com posição se houver.
-pub(crate) fn located_failure(
+fn located_failure(
     stage: &'static str,
     error: impl Display,
     path: Option<Vec<usize>>,
@@ -424,7 +420,7 @@ fn small_json<L: Language>(term: &L::Term, options: &Options) -> Json {
 
 /// Os trechos classificados como `[[início, fim, "classe"], ...]`, ou `null`
 /// se a linguagem não colore.
-pub(crate) fn tokens_json(highlights: Option<Vec<Highlight>>) -> Json {
+fn tokens_json(highlights: Option<Vec<Highlight>>) -> Json {
     match highlights {
         Some(list) => Json::array(list.into_iter().map(|h| {
             Json::array([

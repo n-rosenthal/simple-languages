@@ -95,7 +95,8 @@ where
     !T::is_well_typed(term) || !run::<S>(term.clone()).is_stuck()
 }
 
-/// Preservação: se `t : T` e `t → t'`, então `t' : T`.
+/// Preservação: se `t : T` e `t → t'`, então `t' : T` (ou um subtipo de `T`, nas
+/// linguagens com subtipos: ver [`Typing::preserves`]).
 pub fn preservation<T, S>(term: &T::Term) -> bool
 where
     T: Typing,
@@ -108,6 +109,6 @@ where
 
     match S::step(term) {
         None => true,
-        Some(transition) => T::type_of(&transition.to).map_or(false, |after| after == before),
+        Some(transition) => T::type_of(&transition.to).map_or(false, |after| T::preserves(&before, &after)),
     }
 }
