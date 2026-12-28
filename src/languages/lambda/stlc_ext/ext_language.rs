@@ -94,10 +94,6 @@ impl StlcExt {
     }
 }
 
-fn json_escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
-}
-
 fn make_reply(kind: ReplyKind, text: impl Into<String>, quit: bool) -> Reply {
     Reply {
         kind,
@@ -132,17 +128,7 @@ impl Runner for StlcExtRunner {
     }
 
     fn report(&self, source: &str) -> String {
-        match StlcExt::run_source(source, 256) {
-            Ok((ty, res)) => format!(
-                r#"{{"language":"stlc-ext","family":{{"id":"lambda","title":"Simply Typed Lambda Calculus"}},"ok":true,"type":"{}","result":"{}"}}"#,
-                json_escape(&ty.to_string()),
-                json_escape(&res.to_string())
-            ),
-            Err(err) => format!(
-                r#"{{"language":"stlc-ext","family":{{"id":"lambda","title":"Simply Typed Lambda Calculus"}},"ok":false,"error":"{}"}}"#,
-                json_escape(&err)
-            ),
-        }
+        super::report::report_json(source, 256, 64)
     }
 }
 

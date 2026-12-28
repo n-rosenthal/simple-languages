@@ -467,3 +467,48 @@ mod spans {
         assert!(spans("λx. x").is_none());
     }
 }
+
+mod report {
+    use simple_languages::registry;
+
+    fn report(source: &str) -> String {
+        registry::report("stlc-ext", source).expect("stlc-ext está registrada")
+    }
+
+    #[test]
+    fn report_has_the_generic_stages() {
+        let json = report("let r = ref true in let _ = (r := false) in !r");
+        for key in ["\"ok\":true", "\"term\":", "\"tokens\":", "\"ast\":", "\"type\":{\"ok\":true", "\"small\":", "\"big\":{\"ok\":true", "\"laws\":"] {
+            assert!(json.contains(key), "falta {key}: {json}");
+        }
+        // o armazenamento aparece nos estados do passo pequeno e no fim do big-step
+        assert!(json.contains("\"store\":\"@0 = false\""), "{json}");
+        assert!(json.contains("\"outcome\":\"false\""), "{json}");
+        // cada passo diz o redex e as regras são as dos fragmentos
+        assert!(json.contains("\"rule\":\"E-DerefLoc\""), "{json}");
+        assert!(json.contains("\"redex\":["), "{json}");
+    }
+
+    #[test]
+    fn report_locates_type_errors_in_the_text() {
+        let json = report("(λx:Bool. x) unit");
+        assert!(json.contains("\"type\":{\"ok\":false"), "{json}");
+        assert!(json.contains("\"rendered\":"), "{json}");
+        assert!(json.contains("\"start\":13,\"end\":17"), "{json}");
+    }
+
+    #[test]
+    fn report_of_a_syntax_error_is_a_diagnostic() {
+        let json = report("let x =");
+        assert!(json.contains("\"ok\":false") && json.contains("\"diagnostic\":"), "{json}");
+        assert!(json.contains("\"incomplete\":true"), "{json}");
+    }
+
+    #[test]
+    fn report_keeps_exceptions_and_truncation() {
+        let json = report("try raise unit catch true");
+        assert!(json.contains("\"outcome\":\"true\""), "{json}");
+        let uncaught = report("(true, raise unit).1");
+        assert!(uncaught.contains("E-Propagate"), "{uncaught}");
+    }
+}

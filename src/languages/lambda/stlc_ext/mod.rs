@@ -7,6 +7,7 @@ pub mod syntax;
 pub mod semantics;
 pub mod modes;
 pub mod spans;
+pub mod report;
 pub mod ext_language;
 
 pub use semantics::{check_and_eval, eval_with_fuel, run_source, run_term, ExtStore, Outcome};

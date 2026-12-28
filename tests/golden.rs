@@ -40,7 +40,7 @@ const GOLDEN: &[(&str, usize, u64)] = &[
     ("lambda-normal", 317541, 0x1066082fba75bfb4),
     ("stlc", 293855, 0xf3c8e1121ca4cd90),
     ("stlc-rtl", 304446, 0x634081030c08b80a),
-    ("stlc-ext", 35971, 0x0b5f585ace083bec),
+    ("stlc-ext", 91230, 0xeae1ce1dedb116ed),
     ("nameless", 172159, 0x9e6374b7658a7115),
     ("nameless-name", 58480, 0x5372ef89826fd3a3),
     ("nameless-normal", 58588, 0xbb4bd32750a1da3b),
