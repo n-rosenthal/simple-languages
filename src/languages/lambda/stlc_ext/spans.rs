@@ -41,6 +41,25 @@ fn term_flagged(stream: &mut Stream<'_>) -> Parsed<(SpanTree, bool)> {
             let body = term(stream)?;
             return Ok((SpanTree::covering(start, vec![bound, body]), false));
         }
+        Some(T::LetrecKw) => {
+            // o termo é `let f = fix (λf:T. t1) in t2`: o `fix` e a `λ` cobrem `f : T = t1`
+            let start = start_of(stream);
+            let name = stream.expect(T::Ident)?.span.start;
+            stream.expect(T::Colon)?;
+            ExtParser::parse_type_stream(stream)?;
+            stream.expect(T::Eq)?;
+            let bound = term(stream)?;
+            let end = bound.span.end;
+            stream.expect(T::InKw)?;
+            let body = term(stream)?;
+            let span = Span::new(name, end);
+            let abs = SpanTree::new(span, vec![bound]);
+            return Ok((SpanTree::covering(start, vec![SpanTree::new(span, vec![abs]), body]), false));
+        }
+        Some(T::FixKw) => {
+            let start = start_of(stream);
+            return Ok((SpanTree::covering(start, vec![term(stream)?]), false));
+        }
         Some(T::TryKw) => {
             let start = start_of(stream);
             let body = term(stream)?;
@@ -233,14 +252,14 @@ pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
         match tokens[i].kind {
             T::Lambda => C::Binder,
             T::LetKw | T::InKw | T::CaseKw | T::OfKw | T::AsKw | T::RefKw | T::RaiseKw
-            | T::TryKw | T::CatchKw | T::IfKw | T::ThenKw | T::ElseKw | T::FoldKw | T::UnfoldKw => C::Keyword,
+            | T::TryKw | T::CatchKw | T::IfKw | T::ThenKw | T::ElseKw | T::FoldKw | T::UnfoldKw | T::FixKw | T::LetrecKw => C::Keyword,
             T::Mu => C::Binder,
             T::TrueKw | T::FalseKw | T::UnitKw | T::Int => C::Literal,
             T::Arrow | T::FatArrow | T::ColonEq | T::Bang | T::Star => C::Operator,
             T::Underscore => C::Param,
             T::Ident if is_type_name(&tokens[i]) => C::Type,
             // `λx`, `let x`
-            T::Ident if matches!(before(1), Some(T::Lambda | T::LetKw | T::Mu)) => C::Param,
+            T::Ident if matches!(before(1), Some(T::Lambda | T::LetKw | T::LetrecKw | T::Mu)) => C::Param,
             // `X` dentro do `μX` que a liga
             T::Ident if (0..i).any(|j| kind(j) == Some(T::Mu) && tokens.get(j + 1).is_some_and(|t| t.lexeme == tokens[i].lexeme)) => C::Type,
             // o `x` de `<l = x> =>` (e não o de uma etiqueta `<l = x>`)

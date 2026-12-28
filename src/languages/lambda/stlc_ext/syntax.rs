@@ -6,7 +6,7 @@
 //!     | let x = t in t | t ; t | (t, t) | t.1 | t.2 | {l = t, ...} | t.l
 //!     | <l = t> as T | case t of <l = x> => t | ...
 //!     | ref t | !t | t := t | raise t | try t catch t
-//!     | fold [T] t | unfold [T] t
+//!     | fold [T] t | unfold [T] t | fix t | letrec f : T = t in t
 //! T ::= Unit | Bool | Top | Bot | T -> T | T * T | {l: T, ...} | <l: T, ...> | ref T
 //!     | μX. T | X          (`mu X. T` também; `X` só dentro do `μX` que a liga)
 //! ```
@@ -68,6 +68,8 @@ pub enum ExtTokenType {
     RBracket,
     FoldKw,
     UnfoldKw,
+    FixKw,
+    LetrecKw,
 }
 
 pub type ExtToken = Token<ExtTokenType>;
@@ -84,6 +86,8 @@ const SPEC: LexSpec<ExtTokenType> = LexSpec {
         ("as", T::AsKw),
         ("ref", T::RefKw),
         ("raise", T::RaiseKw),
+        ("fix", T::FixKw),
+        ("letrec", T::LetrecKw),
         ("fold", T::FoldKw),
         ("unfold", T::UnfoldKw),
         ("mu", T::Mu),
@@ -238,6 +242,22 @@ impl ExtParser {
                 stream.expect(T::InKw)?;
                 let body = Self::parse_term_stream(stream)?;
                 return Ok(let_in(&binder, bound, body));
+            }
+            Some(T::LetrecKw) => {
+                // `letrec f : T = t1 in t2` é `let f = fix (λf:T. t1) in t2`
+                stream.next();
+                let name = stream.expect(T::Ident)?.lexeme;
+                stream.expect(T::Colon)?;
+                let ty = Self::parse_type_stream(stream)?;
+                stream.expect(T::Eq)?;
+                let bound = Self::parse_term_stream(stream)?;
+                stream.expect(T::InKw)?;
+                let body = Self::parse_term_stream(stream)?;
+                return Ok(let_in(&name, fix(abs(&name, ty, bound)), body));
+            }
+            Some(T::FixKw) => {
+                stream.next();
+                return Ok(fix(Self::parse_term_stream(stream)?));
             }
             Some(T::TryKw) => {
                 stream.next();

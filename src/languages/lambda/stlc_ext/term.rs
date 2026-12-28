@@ -17,6 +17,7 @@ use crate::features::lambda::*;
 use crate::features::lets::*;
 use crate::features::pairs::*;
 use crate::features::exceptions::*;
+use crate::features::fix::*;
 use crate::features::recursive::*;
 use crate::features::records::*;
 use crate::features::refs::*;
@@ -35,6 +36,7 @@ pub enum Term {
     Ref(Refs<Term>),
     Exc(Exceptions<Term>),
     Mu(Recursive<Term, Ty>),
+    Fixp(Fix<Term>),
 }
 
 // --- construtores ---------------------------------------------------------------
@@ -94,6 +96,9 @@ pub fn raise(t: Term) -> Term {
 pub fn try_catch(body: Term, handler: Term) -> Term {
     Term::Exc(Exceptions::Try { body: Box::new(body), handler: Box::new(handler) })
 }
+pub fn fix(t: Term) -> Term {
+    Term::Fixp(Fix::Fix(Box::new(t)))
+}
 pub fn fold(ty: Ty, t: Term) -> Term {
     Term::Mu(Recursive::Fold { ann: ty, body: Box::new(t) })
 }
@@ -127,6 +132,7 @@ impl fmt::Display for Term {
             Self::Ref(n) => fmt_refs(n, f),
             Self::Exc(n) => fmt_exceptions(n, f),
             Self::Mu(n) => fmt_recursive(n, f),
+            Self::Fixp(n) => fmt_fix(n, f),
         }
     }
 }
@@ -142,6 +148,7 @@ impl ToLatex for Term {
             Self::Ref(n) => latex_refs(n),
             Self::Exc(n) => latex_exceptions(n),
             Self::Mu(n) => latex_recursive(n),
+            Self::Fixp(n) => latex_fix(n),
         }
     }
 }
@@ -161,6 +168,7 @@ impl FamilyTerm for Term {
             Self::Exc(_) => false,
             Self::Mu(Recursive::Fold { body, .. }) => body.is_value(),
             Self::Mu(_) => false,
+            Self::Fixp(_) => false,
         }
     }
     fn is_atom(&self) -> bool {
@@ -181,6 +189,8 @@ impl FamilyTerm for Term {
             Self::Lam(Lambda::Abs { .. }) | Self::Bool(Bools::If(..)) | Self::Let(Lets::Let { .. })
                 | Self::Var(Variants::Case { .. } | Variants::Arm { .. })
                 | Self::Exc(_)
+                | Self::Mu(_)
+                | Self::Fixp(_)
         )
     }
 }
@@ -286,6 +296,17 @@ impl HasRecursive<Ty> for Term {
         }
     }
 }
+impl HasFix for Term {
+    fn from_fix(node: Fix<Self>) -> Self {
+        Self::Fixp(node)
+    }
+    fn as_fix(&self) -> Option<&Fix<Self>> {
+        match self {
+            Self::Fixp(n) => Some(n),
+            _ => None,
+        }
+    }
+}
 impl Syntax for Term {
     fn as_var(&self) -> Option<&str> {
         match self {
@@ -307,6 +328,7 @@ impl Syntax for Term {
             Self::Ref(n) => children_refs(n),
             Self::Exc(n) => children_exceptions(n),
             Self::Mu(n) => children_recursive(n),
+            Self::Fixp(n) => children_fix(n),
         }
     }
     fn binder(&self) -> Option<Binder<'_>> {
@@ -328,6 +350,7 @@ impl Syntax for Term {
             Self::Ref(n) => rebuild_refs(n, children),
             Self::Exc(n) => rebuild_exceptions(n, children),
             Self::Mu(n) => rebuild_recursive(n, children),
+            Self::Fixp(n) => rebuild_fix(n, children),
         }
     }
     fn same_node(&self, other: &Self) -> bool {
@@ -341,6 +364,7 @@ impl Syntax for Term {
             (Self::Ref(a), Self::Ref(b)) => same_node_refs(a, b),
             (Self::Exc(a), Self::Exc(b)) => same_node_exceptions(a, b),
             (Self::Mu(a), Self::Mu(b)) => same_node_recursive(a, b),
+            (Self::Fixp(a), Self::Fixp(b)) => same_node_fix(a, b),
             _ => false,
         }
     }
@@ -351,19 +375,19 @@ impl Syntax for Term {
 crate::compose_rules! {
     pub enum StepRule {
         Let(LetStepRule), Lam(ByValueRule), Bool(BoolStepRule), Pair(PairStepRule), Rec(RecordStepRule),
-        Var(VariantStepRule), Ref(RefStepRule), Exc(ExceptionStepRule), Mu(RecursiveStepRule)
+        Var(VariantStepRule), Ref(RefStepRule), Exc(ExceptionStepRule), Mu(RecursiveStepRule), Fixp(FixStepRule)
     }
 }
 crate::compose_rules! {
     pub enum EvalRule {
         Let(LetEvalRule), Lam(LamEvalRule), Value(ValueRule), Bool(BoolEvalRule),
-        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule), Exc(ExceptionEvalRule), Mu(RecursiveEvalRule)
+        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule), Exc(ExceptionEvalRule), Mu(RecursiveEvalRule), Fixp(FixEvalRule)
     }
 }
 crate::compose_rules! {
     pub enum TypingRule {
         Let(LetTypingRule), Lam(LamTypingRule), Bool(BoolTypingRule),
-        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule), Exc(ExceptionTypingRule), Mu(RecursiveTypingRule)
+        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule), Exc(ExceptionTypingRule), Mu(RecursiveTypingRule), Fixp(FixTypingRule)
     }
 }
 
@@ -404,6 +428,7 @@ pub fn step_in(t: &Term, store: &mut Store<Term>) -> Option<(StepRule, Term, Pat
             Term::Var(n) => step_variants(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Term::Exc(n) => step_exceptions(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Term::Mu(n) => step_recursive(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Term::Fixp(n) => step_fix::<Term, Ty>(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Term::Ref(_) => unreachable!("handled above"),
         }
     };
@@ -423,6 +448,9 @@ pub enum EvalFailure {
     Ref(RefEvalError<Term>),
     Exception(ExceptionEvalError<Term>),
     Recursive(RecursiveEvalError<Term>),
+    Fix(FixEvalError<Term>),
+    /// O passo grande aninhou demais (provavelmente diverge).
+    TooDeep { limit: usize },
 }
 impl From<LambdaEvalError<Term>> for EvalFailure {
     fn from(e: LambdaEvalError<Term>) -> Self {
@@ -437,6 +465,11 @@ impl From<EvalError<Term>> for EvalFailure {
 impl From<PairEvalError<Term>> for EvalFailure {
     fn from(e: PairEvalError<Term>) -> Self {
         Self::Pair(e)
+    }
+}
+impl From<FixEvalError<Term>> for EvalFailure {
+    fn from(e: FixEvalError<Term>) -> Self {
+        Self::Fix(e)
     }
 }
 impl From<RecursiveEvalError<Term>> for EvalFailure {
@@ -479,7 +512,33 @@ pub fn eval(t: &Term) -> Result<Evaluation, Located<EvalFailure>> {
     eval_in(t, &mut Store::new())
 }
 
+/// Quantos níveis de derivação o passo grande aceita antes de desistir. Um termo que
+/// diverge (`ω` com tipos recursivos, `fix (λx. x)`) aninharia sem fim e estouraria a
+/// pilha; o passo pequeno, que tem combustível, é o que mostra a divergência.
+pub const MAX_EVAL_DEPTH: usize = 160;
+
+thread_local! {
+    static EVAL_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Desconta um nível ao sair, também quando a avaliação falha.
+struct DepthGuard;
+
+impl Drop for DepthGuard {
+    fn drop(&mut self) {
+        EVAL_DEPTH.with(|d| d.set(d.get() - 1));
+    }
+}
+
 pub fn eval_in(t: &Term, store: &mut Store<Term>) -> Result<Evaluation, Located<EvalFailure>> {
+    let depth = EVAL_DEPTH.with(|d| {
+        d.set(d.get() + 1);
+        d.get()
+    });
+    let _guard = DepthGuard;
+    if depth > MAX_EVAL_DEPTH {
+        return Err(Located::at(EvalFailure::TooDeep { limit: MAX_EVAL_DEPTH }, vec![]));
+    }
     if let Term::Ref(n) = t {
         return eval_refs(t, n, store, &mut |s, st| eval_in(s, st));
     }
@@ -493,6 +552,7 @@ pub fn eval_in(t: &Term, store: &mut Store<Term>) -> Result<Evaluation, Located<
         Term::Var(n) => eval_variants(t, n, &mut sub),
         Term::Exc(n) => eval_exceptions(t, n, &mut sub),
         Term::Mu(n) => eval_recursive(t, n, &mut sub),
+        Term::Fixp(n) => eval_fix::<Term, Ty, _, _>(t, n, &mut sub),
         Term::Ref(_) => unreachable!("handled above"),
     }
 }
@@ -507,6 +567,7 @@ pub enum TypeFailure {
     Ref(RefTypeError<Ty>),
     Exception(ExceptionTypeError<Ty>),
     Recursive(RecursiveTypeError<Ty>),
+    Fix(FixTypeError<Ty>),
 }
 impl From<LambdaTypeError<Ty>> for TypeFailure {
     fn from(e: LambdaTypeError<Ty>) -> Self {
@@ -521,6 +582,11 @@ impl From<TypeError<Ty>> for TypeFailure {
 impl From<PairTypeError<Ty>> for TypeFailure {
     fn from(e: PairTypeError<Ty>) -> Self {
         Self::Pair(e)
+    }
+}
+impl From<FixTypeError<Ty>> for TypeFailure {
+    fn from(e: FixTypeError<Ty>) -> Self {
+        Self::Fix(e)
     }
 }
 impl From<RecursiveTypeError<Ty>> for TypeFailure {
@@ -566,6 +632,7 @@ pub fn typ_in(ctx: &Context<Ty>, sigma: &[Ty], t: &Term) -> Result<Typing, Locat
         Term::Var(n) => type_variants(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Term::Exc(n) => type_exceptions(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Term::Mu(n) => type_recursive(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Term::Fixp(n) => type_fix(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Term::Ref(n) => type_refs(t, ctx, sigma, n, &mut |c, s| typ_in(c, sigma, s)),
     }
 }

@@ -117,6 +117,7 @@ Se uma política varia, passe-a como argumento (=order: fn(Construct) -> Order=,
 | =nats.rs=         | =0 succ pred iszero=              | =MAX_NAT = 256=, numerais até =MAX_NUMERAL = 100=  |
 | =operators.rs=    | =not= e 7 operadores binários     | =BinaryOp=, =Construct=; saturação em =MAX_NAT=    |
 | =lambda.rs=       | =x  λx. t  t t=                   | binders via =Syntax=; =Strategy= como política     |
+| =fix.rs=          | =fix t=                           | =letrec= é açúcar do parser                        |
 | =recursive.rs=    | =fold [T] t  unfold [T] t=        | =RecursiveType::unfolded=; μ-tipos iso-recursivos |
 | =core.rs=         | —                                 | =ValueRule=, =EvalError<T>=, =TypeError<Ty>=        |
 | =spans.rs=        | —                                 | nós do parser para =SpanTree=                      |
@@ -252,6 +253,13 @@ Fragmento =Recursive<T, A>= (TAPL cap. 20, /iso-recursivos/): =fold [T] t= e =un
 - Na sintaxe do =stlc-ext=, =μX. T= (ou =mu X. T=) vai tão à direita quanto der; uma variável de tipo só vale dentro do =μ= que a liga (fora dele é erro de sintaxe, como qualquer tipo desconhecido). Com variantes dão naturais e listas: =Nat = μN. <zero: Unit, succ: N>=.
 - Ficou de fora: subtipos entre =μ=-tipos diferentes (o algoritmo de Amber, TAPL 21) e tipos equi-recursivos; e um =fix= ou =letrec= (cap. 11.11) para recursão nos termos.
 
+* Ponto fixo e letrec
+Fragmento =Fix<T>= (TAPL cap. 11.11): um só nó, =fix t=. =E-FixBeta=: =fix (λx:T. t) → [x ↦ fix (λx:T. t)] t=, ou seja, o corpo recebe a própria =fix=, que se desdobra de novo quando é usada; =E-Fix= é a congruência. Passo grande: =E-FixBeta= com duas premissas (a função avaliada e o corpo desdobrado). Tipos: =T-Fix=, =t : T → T ⊢ fix t : T=; com a política de subtipos basta =B <: A= para =t : A → B=, e o resultado é =B=.
+- *=letrec= não é um nó.* =letrec f : T = t1 in t2= é lido pelo parser como =let f = fix (λf:T. t1) in t2=. O spans mantém a forma (=let= com =fix= e =λ= sintéticos, que cobrem =f : T = t1=), e a impressão mostra a forma desaçucarada.
+- A recursão é call-by-value: =fix (λf:A->B. λx:A. …)= funciona, porque o desdobramento é uma abstração (um valor); =fix (λx:T. x)= diverge. O passo pequeno tem combustível e acaba em =out of fuel=.
+- *O passo grande desiste ao aninhar demais.* =MAX_EVAL_DEPTH = 160= níveis de derivação (=EvalFailure::TooDeep=): antes disso, =ω= com tipos recursivos e =fix (λx. x)= estouravam a pilha (cerca de 8 KB por nível em debug). O contador é por /thread/ e volta ao entrar de novo (guarda com =Drop=). A consequência é que o big-step também não mostra derivações com mais de 160 níveis; para esses termos o passo pequeno é a saída.
+- Com variantes e tipos recursivos dá recursão estrutural: =add=, =even=, comprimento de listas.
+
 * Subtipos como política
 Os subtipos não são um fragmento: são a política =Subtyping= do tipo da linguagem (=features/types.rs=), com dois métodos e padrão igual à igualdade.
 - =is_subtype_of(a, b)= onde um tipo é /esperado/: condição de =if= e operandos, argumento de aplicação (=T-App=), payload de variante, valor de =:==.
@@ -262,7 +270,7 @@ Os subtipos não são um fragmento: são a política =Subtyping= do tipo da ling
 
 * stlc-ext nos fragmentos
 O monolito (=ExtTerm=, =ExtType=, =extensions.rs=, =ext_syntax.rs=, =ext_bridge.rs=, =ext_programs.rs=) foi substituído por uma composição: =languages/lambda/stlc_ext/=.
-- =term.rs=: =Term= = =Lambda<Term, Ty>= + =Bools= + =Lets= + =Pairs= + =Records= + =Variants= + =Refs= + =Exceptions= + =Recursive=, com construtores (=unit=, =pair=, =case=, ...), =step_in=, =eval_in= e =typ_in=. A propagação de exceções e o armazenamento ficam aqui, uma vez.
+- =term.rs=: =Term= = =Lambda<Term, Ty>= + =Bools= + =Lets= + =Pairs= + =Records= + =Variants= + =Refs= + =Exceptions= + =Recursive= + =Fix=, com construtores (=unit=, =pair=, =case=, ...), =step_in=, =eval_in= e =typ_in=. A propagação de exceções e o armazenamento ficam aqui, uma vez.
 - =features/ty.rs=: =Ty=, o tipo padrão (Unit, Bool, Top, Bot, flechas, produtos, registros, variantes, Ref) com a política =Subtyping= de TAPL. A linguagem de teste (=features/toy.rs=) usa o mesmo.
 - =syntax.rs=: o léxico e o parser antigos, agora construindo o =Term=. A sintaxe de antes continua; ganhou =λ=, aplicação, =if=, =true= e =false=, porque o =stlc-ext= agora tem o núcleo do =stlc=.
 - =semantics.rs=: =eval_with_fuel= (passo pequeno com combustível sobre o armazenamento), =Outcome= (=Value=, =Raised=, =Stuck=, =OutOfFuel=) e mensagens de erro com o subtermo culpado (=at: ...=).

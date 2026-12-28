@@ -121,6 +121,11 @@ impl fmt::Display for EvalFailure {
             Self::Ref(e) => e.fmt(f),
             Self::Exception(e) => e.fmt(f),
             Self::Recursive(e) => e.fmt(f),
+            Self::Fix(e) => e.fmt(f),
+            Self::TooDeep { limit } => write!(
+                f,
+                "big-step evaluation nested more than {limit} levels deep: the term probably diverges (small-step shows it with a fuel limit)"
+            ),
         }
     }
 }
@@ -136,6 +141,7 @@ impl fmt::Display for TypeFailure {
             Self::Ref(e) => e.fmt(f),
             Self::Exception(e) => e.fmt(f),
             Self::Recursive(e) => e.fmt(f),
+            Self::Fix(e) => e.fmt(f),
         }
     }
 }

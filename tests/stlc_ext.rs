@@ -608,3 +608,161 @@ mod recursive {
         assert!(json.contains("\"label\":\"unfold ["), "{json}");
     }
 }
+
+mod divergence {
+    use simple_languages::backbone::runtime::driver::Command;
+    use simple_languages::languages::lambda::stlc_ext::modes::execute;
+    use simple_languages::languages::lambda::stlc_ext::{parse_ext_source, Outcome};
+    use simple_languages::languages::lambda::stlc_ext::semantics::{eval_with_fuel, ExtStore};
+    use simple_languages::languages::lambda::stlc_ext::term::{eval, EvalFailure};
+
+    /// `ω` com tipos recursivos: tipa, e diverge.
+    fn omega() -> String {
+        let t = "μT. T -> Unit";
+        format!("(λx:{t}. (unfold [{t}] x) x) (fold [{t}] (λx:{t}. (unfold [{t}] x) x))")
+    }
+
+    #[test]
+    fn big_step_gives_up_instead_of_overflowing_the_stack() {
+        let term = parse_ext_source(&omega()).unwrap();
+        let e = eval(&term).unwrap_err();
+        assert!(matches!(e.error, EvalFailure::TooDeep { .. }), "{}", e.error);
+        // o contador volta a zero: a próxima avaliação funciona
+        assert!(eval(&parse_ext_source("unit").unwrap()).is_ok());
+    }
+
+    #[test]
+    fn small_step_runs_out_of_fuel_on_omega() {
+        let term = parse_ext_source(&omega()).unwrap();
+        assert_eq!(eval_with_fuel(&term, &mut ExtStore::new(), 64), Outcome::OutOfFuel);
+    }
+
+    #[test]
+    fn the_modes_report_divergence_without_crashing() {
+        let blocks = execute(Command::Full, &omega(), 64, 8).unwrap();
+        let text = blocks.iter().map(|b| format!("{b:?}")).collect::<String>();
+        assert!(text.contains("probably diverges"), "{text}");
+        assert!(text.contains("out of fuel"), "{text}");
+    }
+
+    #[test]
+    fn open_prefix_operators_are_parenthesized_in_function_position() {
+        for source in ["(unfold [μT. T -> Unit] x) x", "(raise unit) true", "(fold [μN. <zero: Unit, succ: N>] x) y"] {
+            let term = parse_ext_source(source).unwrap();
+            let again = parse_ext_source(&term.to_string()).unwrap();
+            assert_eq!(again, term, "{source} -> {term}");
+        }
+    }
+}
+
+mod fix {
+    use simple_languages::languages::lambda::stlc_ext::spans::{shape_matches, spans};
+    use simple_languages::languages::lambda::stlc_ext::{parse_ext_source, run_source, Outcome};
+
+    const NAT: &str = "μN. <zero: Unit, succ: N>";
+    const NAT_BODY: &str = "<zero: Unit, succ: μN. <zero: Unit, succ: N>>";
+
+    fn number(n: usize) -> String {
+        let mut t = format!("fold [{NAT}] <zero = unit> as {NAT_BODY}");
+        for _ in 0..n {
+            t = format!("fold [{NAT}] <succ = {t}> as {NAT_BODY}");
+        }
+        t
+    }
+
+    /// `add m n` por recursão em `m`.
+    fn add(m: usize, n: usize) -> String {
+        format!(
+            "letrec add : ({NAT}) -> ({NAT}) -> {NAT} = \
+             λm:{NAT}. λn:{NAT}. case unfold [{NAT}] m of <zero = u> => n | <succ = p> => \
+             fold [{NAT}] <succ = add p n> as {NAT_BODY} in add ({}) ({})",
+            number(m),
+            number(n)
+        )
+    }
+
+    fn is_zero_after(n: usize, source: &str) -> String {
+        // quantos `succ` o resultado tem: desdobra `n` vezes
+        let mut t = source.to_string();
+        for _ in 0..n {
+            t = format!("(case unfold [{NAT}] ({t}) of <zero = u> => ({}) | <succ = p> => p)", number(0));
+        }
+        format!("case unfold [{NAT}] ({t}) of <zero = u> => true | <succ = p> => false")
+    }
+
+    fn value(source: &str) -> String {
+        match run_source(source, 4096).unwrap_or_else(|e| panic!("`{source}`: {e}")).1 {
+            Outcome::Value(v) => v.to_string(),
+            other => panic!("terminou em {other}"),
+        }
+    }
+
+    #[test]
+    fn letrec_is_sugar_for_let_and_fix() {
+        let a = parse_ext_source("letrec f : Bool -> Bool = λx:Bool. f x in f true").unwrap();
+        let b = parse_ext_source("let f = fix (λf:Bool -> Bool. λx:Bool. f x) in f true").unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.to_string(), "let f = fix (λf:Bool -> Bool. λx:Bool. f x) in f true");
+    }
+
+    #[test]
+    fn recursion_adds_naturals() {
+        // (m + n) - m  =  n, medido desdobrando: 2 + 1 tem 3 `succ`
+        assert_eq!(value(&is_zero_after(3, &add(2, 1))), "true");
+        assert_eq!(value(&is_zero_after(2, &add(2, 1))), "false");
+        assert_eq!(value(&is_zero_after(0, &add(0, 0))), "true");
+    }
+
+    #[test]
+    fn the_example_computes() {
+        use simple_languages::languages::lambda::stlc_ext::EXAMPLES;
+        let ex = EXAMPLES.iter().find(|e| e.title.contains("letrec")).unwrap();
+        assert_eq!(value(ex.source), "false"); // `even` de 1
+    }
+
+    #[test]
+    fn the_type_of_letrec_is_the_type_of_the_function() {
+        let (ty, _) = run_source("letrec f : Bool -> Bool = λx:Bool. f x in f", 8).unwrap();
+        assert_eq!(ty.to_string(), "Bool -> Bool");
+    }
+
+    #[test]
+    fn fix_errors_are_located() {
+        let e = run_source("letrec f : Bool -> Bool = true in f", 8).unwrap_err();
+        assert!(e.contains("expects a function from `T` to `T`"), "{e}");
+        assert!(e.contains('^'), "{e}");
+        let e = run_source("fix true", 8).unwrap_err();
+        assert!(e.contains("`fix` expects a function"), "{e}");
+    }
+
+    #[test]
+    fn a_diverging_fix_runs_out_of_fuel_and_big_step_gives_up() {
+        let (_, outcome) = run_source("fix (λx:Bool. x)", 64).unwrap();
+        assert_eq!(outcome, Outcome::OutOfFuel);
+        let text = simple_languages::languages::lambda::stlc_ext::modes::execute(
+            simple_languages::backbone::runtime::driver::Command::Full,
+            "fix (λx:Bool. x)",
+            64,
+            4,
+        )
+        .unwrap();
+        assert!(format!("{text:?}").contains("probably diverges"));
+    }
+
+    #[test]
+    fn spans_report_and_printing_cover_fix() {
+        for source in [
+            "letrec f : Bool -> Bool = λx:Bool. f x in f true",
+            "fix (λf:Bool -> Bool. λx:Bool. x)",
+            "(fix f) x",
+        ] {
+            let term = parse_ext_source(source).unwrap();
+            let tree = spans(source).unwrap_or_else(|| panic!("sem spans: {source}"));
+            assert!(shape_matches(&tree, &term), "{source}");
+            let again = parse_ext_source(&term.to_string()).unwrap();
+            assert_eq!(again, term, "{source}");
+        }
+        let json = simple_languages::registry::report("stlc-ext", "letrec f : Bool -> Bool = λx:Bool. x in f true").unwrap();
+        assert!(json.contains("E-FixBeta") && json.contains("T-Fix"), "{json}");
+    }
+}

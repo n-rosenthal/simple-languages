@@ -1,5 +1,5 @@
 //! `stlc-ext`: o cálculo λ simplesmente tipado com unit, `let`, pares, registros,
-//! variantes, referências, exceções, tipos recursivos e subtipos, montado dos fragmentos de
+//! variantes, referências, exceções, tipos recursivos, ponto fixo e subtipos, montado dos fragmentos de
 //! `crate::features`.
 
 pub mod term;
@@ -48,6 +48,10 @@ pub const EXAMPLES: &[crate::backbone::runtime::language::Example] = &[
     crate::backbone::runtime::language::Example {
         title: "Naturais com tipo recursivo (fold e unfold)",
         source: "let zero = fold [μN. <zero: Unit, succ: N>] <zero = unit> as <zero: Unit, succ: μN. <zero: Unit, succ: N>> in let isz = λn:μN. <zero: Unit, succ: N>. case unfold [μN. <zero: Unit, succ: N>] n of <zero = u> => true | <succ = m> => false in isz zero",
+    },
+    crate::backbone::runtime::language::Example {
+        title: "Recursão com letrec (par ou ímpar sobre naturais)",
+        source: "letrec even : (μN. <zero: Unit, succ: N>) -> Bool = λn:μN. <zero: Unit, succ: N>. case unfold [μN. <zero: Unit, succ: N>] n of <zero = u> => true | <succ = m> => if even m then false else true in even (fold [μN. <zero: Unit, succ: N>] <succ = fold [μN. <zero: Unit, succ: N>] <zero = unit> as <zero: Unit, succ: μN. <zero: Unit, succ: N>>> as <zero: Unit, succ: μN. <zero: Unit, succ: N>>)",
     },
     crate::backbone::runtime::language::Example {
         title: "Erro de tipo com o trecho culpado",
