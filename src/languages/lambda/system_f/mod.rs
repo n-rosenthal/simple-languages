@@ -5,6 +5,7 @@
 pub mod token;
 pub mod lexer;
 pub mod types;
+pub mod bounds;
 pub mod terms;
 pub mod parser;
 pub mod spans;

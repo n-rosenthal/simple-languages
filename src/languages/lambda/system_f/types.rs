@@ -1,4 +1,9 @@
-//! Os tipos de System F (TAPL, cap. 23): `T ::= X | Bool | T → T | ∀X. T`.
+//! Os tipos de System F (TAPL, cap. 23) e de F<: (cap. 26):
+//! `T ::= X | Bool | Top | T → T | ∀X<:T. T`.
+//!
+//! Um só tipo serve às duas linguagens. `∀X. T` é `∀X<:Top. T`; em System F não
+//! há subtipagem e `Top` nem os limites aparecem (a tipagem os recusa, ver
+//! [`super::typing`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -9,24 +14,29 @@ use crate::features::lambda::{Annotation, ArrowType};
 use crate::features::poly::PolyType;
 use crate::features::types::{BoolType, Subtyping};
 
+use super::bounds::Kernel;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
     Bool,
+    /// O maior tipo: todo tipo é subtipo de `Top`.
+    Top,
     /// Uma variável de tipo, `X`.
     Var(String),
     Arrow(Box<Type>, Box<Type>),
-    /// `∀X. T`
-    Forall(String, Box<Type>),
+    /// `∀X<:B. T` (o limite `B` é `Top` em `∀X. T`)
+    Forall(String, Box<Type>, Box<Type>),
 }
 
 impl Type {
-    /// `Bool` é o tipo dos booleanos; qualquer outro nome é uma variável de tipo.
+    /// `Bool` é o tipo dos booleanos e `Top` o maior tipo; qualquer outro nome é
+    /// uma variável de tipo.
     pub fn named(name: impl Into<String>) -> Self {
         let name = name.into();
-        if name == "Bool" {
-            Self::Bool
-        } else {
-            Self::Var(name)
+        match name.as_str() {
+            "Bool" => Self::Bool,
+            "Top" => Self::Top,
+            _ => Self::Var(name),
         }
     }
 
@@ -34,13 +44,19 @@ impl Type {
         Self::Arrow(Box::new(from), Box::new(to))
     }
 
+    /// `∀X. T`
     pub fn forall(param: impl Into<String>, body: Type) -> Self {
-        Self::Forall(param.into(), Box::new(body))
+        Self::Forall(param.into(), Box::new(Self::Top), Box::new(body))
     }
 
-    fn all_names(&self, out: &mut BTreeSet<String>) {
+    /// `∀X<:B. T`
+    pub fn forall_bounded(param: impl Into<String>, bound: Type, body: Type) -> Self {
+        Self::Forall(param.into(), Box::new(bound), Box::new(body))
+    }
+
+    pub(super) fn all_names(&self, out: &mut BTreeSet<String>) {
         match self {
-            Self::Bool => {}
+            Self::Bool | Self::Top => {}
             Self::Var(x) => {
                 out.insert(x.clone());
             }
@@ -48,8 +64,9 @@ impl Type {
                 a.all_names(out);
                 b.all_names(out);
             }
-            Self::Forall(x, body) => {
+            Self::Forall(x, bound, body) => {
                 out.insert(x.clone());
+                bound.all_names(out);
                 body.all_names(out);
             }
         }
@@ -60,13 +77,15 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Bool => write!(f, "Bool"),
+            Self::Top => write!(f, "Top"),
             Self::Var(x) => write!(f, "{x}"),
             // `->` associa à direita; um `∀` à esquerda se estenderia sobre a seta
             Self::Arrow(from, to) => match **from {
                 Type::Arrow(..) | Type::Forall(..) => write!(f, "({from})->{to}"),
                 _ => write!(f, "{from}->{to}"),
             },
-            Self::Forall(x, body) => write!(f, "∀{x}. {body}"),
+            Self::Forall(x, bound, body) if **bound == Type::Top => write!(f, "∀{x}. {body}"),
+            Self::Forall(x, bound, body) => write!(f, "∀{x}<:{bound}. {body}"),
         }
     }
 }
@@ -75,12 +94,18 @@ impl ToLatex for Type {
     fn to_latex(&self) -> String {
         match self {
             Type::Bool => r"\mathsf{Bool}".to_string(),
+            Type::Top => r"\top".to_string(),
             Type::Var(x) => x.clone(),
             Type::Arrow(from, to) => match **from {
                 Type::Arrow(..) | Type::Forall(..) => format!(r"({}) \to {}", from.to_latex(), to.to_latex()),
                 _ => format!(r"{} \to {}", from.to_latex(), to.to_latex()),
             },
-            Type::Forall(x, body) => format!(r"\forall {x}.\, {}", body.to_latex()),
+            Type::Forall(x, bound, body) if **bound == Type::Top => {
+                format!(r"\forall {x}.\, {}", body.to_latex())
+            }
+            Type::Forall(x, bound, body) => {
+                format!(r"\forall {x}{{<:}}{}.\, {}", bound.to_latex(), body.to_latex())
+            }
         }
     }
 }
@@ -112,11 +137,12 @@ impl BoolType for Type {
     }
 }
 
-/// Em System F os tipos se comparam módulo α-equivalência: `∀X. X->X` e `∀Y. Y->Y`
-/// são o mesmo tipo.
+/// `Type` é, por si, o tipo de F<: com o seu algoritmo de subtipagem (ver
+/// [`Kernel`]) num ambiente vazio: uma variável livre não tem limite. System F
+/// usa só a igualdade módulo α, na sua disciplina ([`super::bounds::Invariant`]).
 impl Subtyping for Type {
     fn is_subtype_of(&self, other: &Self) -> bool {
-        PolyType::alpha_eq(self, other)
+        Kernel::subtype_in(&[], self, other)
     }
 }
 
@@ -124,28 +150,35 @@ impl PolyType for Type {
     fn tvar(name: String) -> Self {
         Type::Var(name)
     }
-    fn forall(param: String, body: Self) -> Self {
-        Type::Forall(param, Box::new(body))
+    fn forall(param: String, bound: Self, body: Self) -> Self {
+        Type::Forall(param, Box::new(bound), Box::new(body))
     }
-    fn as_forall(&self) -> Option<(&str, &Self)> {
+    fn as_forall(&self) -> Option<(&str, &Self, &Self)> {
         match self {
-            Type::Forall(x, body) => Some((x, body)),
+            Type::Forall(x, bound, body) => Some((x, bound, body)),
             _ => None,
         }
+    }
+    fn top() -> Self {
+        Type::Top
+    }
+    fn is_top(&self) -> bool {
+        matches!(self, Type::Top)
     }
 
     fn free_tyvars(&self) -> BTreeSet<String> {
         match self {
-            Type::Bool => BTreeSet::new(),
+            Type::Bool | Type::Top => BTreeSet::new(),
             Type::Var(x) => BTreeSet::from([x.clone()]),
             Type::Arrow(a, b) => {
                 let mut free = a.free_tyvars();
                 free.extend(b.free_tyvars());
                 free
             }
-            Type::Forall(x, body) => {
+            Type::Forall(x, bound, body) => {
                 let mut free = body.free_tyvars();
                 free.remove(x);
+                free.extend(bound.free_tyvars());
                 free
             }
         }
@@ -153,30 +186,35 @@ impl PolyType for Type {
 
     fn substitute_ty(&self, x: &str, with: &Self) -> Self {
         match self {
-            Type::Bool => Type::Bool,
+            Type::Bool | Type::Top => self.clone(),
             Type::Var(y) if y == x => with.clone(),
             Type::Var(y) => Type::Var(y.clone()),
             Type::Arrow(a, b) => Type::arrow(a.substitute_ty(x, with), b.substitute_ty(x, with)),
-            // `∀x` faz sombra
-            Type::Forall(y, _) if y == x => self.clone(),
-            Type::Forall(y, body) if with.free_tyvars().contains(y) => {
+            // `∀x` faz sombra ao corpo, mas não ao limite
+            Type::Forall(y, bound, body) if y == x => {
+                Type::Forall(y.clone(), Box::new(bound.substitute_ty(x, with)), body.clone())
+            }
+            Type::Forall(y, bound, body) if with.free_tyvars().contains(y) => {
                 // `∀y` capturaria um `y` livre em `with`: renomeia
                 let mut avoid = with.free_tyvars();
                 body.all_names(&mut avoid);
+                bound.all_names(&mut avoid);
                 avoid.insert(y.clone());
                 avoid.insert(x.to_string());
                 let fresh = fresh_name(y, &avoid);
                 let renamed = body.substitute_ty(y, &Type::Var(fresh.clone()));
-                Type::forall(fresh, renamed.substitute_ty(x, with))
+                Type::forall_bounded(fresh, bound.substitute_ty(x, with), renamed.substitute_ty(x, with))
             }
-            Type::Forall(y, body) => Type::forall(y.clone(), body.substitute_ty(x, with)),
+            Type::Forall(y, bound, body) => {
+                Type::forall_bounded(y.clone(), bound.substitute_ty(x, with), body.substitute_ty(x, with))
+            }
         }
     }
 
     fn alpha_eq(&self, other: &Self) -> bool {
         fn go<'a>(a: &'a Type, b: &'a Type, left: &mut Vec<&'a str>, right: &mut Vec<&'a str>) -> bool {
             match (a, b) {
-                (Type::Bool, Type::Bool) => true,
+                (Type::Bool, Type::Bool) | (Type::Top, Type::Top) => true,
                 (Type::Var(x), Type::Var(y)) => {
                     // a ligação mais interna que usa o nome; livres comparam por nome
                     let i = left.iter().rposition(|n| n == x);
@@ -190,7 +228,11 @@ impl PolyType for Type {
                 (Type::Arrow(a1, a2), Type::Arrow(b1, b2)) => {
                     go(a1, b1, left, right) && go(a2, b2, left, right)
                 }
-                (Type::Forall(x, a), Type::Forall(y, b)) => {
+                (Type::Forall(x, ba, a), Type::Forall(y, bb, b)) => {
+                    // o limite está fora do alcance do `∀`
+                    if !go(ba, bb, left, right) {
+                        return false;
+                    }
                     left.push(x);
                     right.push(y);
                     let equal = go(a, b, left, right);
@@ -233,17 +275,17 @@ mod tests {
 
     #[test]
     fn alpha_equivalence_renames_bound_variables_only() {
-        assert!(id_type("X").is_subtype_of(&id_type("Y")));
-        assert!(!id_type("X").is_subtype_of(&Type::arrow(Type::Bool, Type::Bool)));
+        assert!(id_type("X").alpha_eq(&id_type("Y")));
+        assert!(!id_type("X").alpha_eq(&Type::arrow(Type::Bool, Type::Bool)));
         // livres comparam por nome
-        assert!(!Type::named("X").is_subtype_of(&Type::named("Y")));
+        assert!(!Type::named("X").alpha_eq(&Type::named("Y")));
         // `∀X. ∀Y. X->Y` não é `∀X. ∀Y. Y->X`
         let a = Type::forall("X", Type::forall("Y", Type::arrow(Type::named("X"), Type::named("Y"))));
         let b = Type::forall("X", Type::forall("Y", Type::arrow(Type::named("Y"), Type::named("X"))));
-        assert!(!a.is_subtype_of(&b));
+        assert!(!a.alpha_eq(&b));
         // … mas é `∀A. ∀B. A->B`
         let c = Type::forall("A", Type::forall("B", Type::arrow(Type::named("A"), Type::named("B"))));
-        assert!(a.is_subtype_of(&c));
+        assert!(a.alpha_eq(&c));
     }
 
     #[test]

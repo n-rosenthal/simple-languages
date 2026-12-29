@@ -12,6 +12,8 @@ pub enum SfTokenType {
     Forall,
     Dot,
     Colon,
+    /// `<:`
+    Subtype,
     Arrow,
     LParen,
     RParen,

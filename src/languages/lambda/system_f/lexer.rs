@@ -1,7 +1,8 @@
 //! Lexer de `system-f`: uma tabela para o lexer genérico.
 //!
 //! Além dos tokens de `stlc`: `Λ` (ou `/\`) abre uma abstração de tipo, `∀` (ou
-//! `forall`) um quantificador, e `[` `]` cercam o argumento de tipo.
+//! `forall`) um quantificador, `[` `]` cercam o argumento de tipo e `<:` escreve
+//! o limite de uma variável de tipo (só F<: o aceita na tipagem).
 
 use crate::backbone::syntax::frontend::{lex, LexSpec, Words};
 use crate::backbone::{Lexer, SourceLine};
@@ -28,6 +29,7 @@ const SPEC: LexSpec<SfTokenType> = LexSpec {
         ("/\\", T::BigLambda),
         ("\\", T::Lambda),
         (".", T::Dot),
+        ("<:", T::Subtype),
         (":", T::Colon),
         ("->", T::Arrow),
         ("(", T::LParen),
@@ -66,6 +68,13 @@ mod tests {
         use SfTokenType::*;
         assert_eq!(kinds("ΛX. f [X]"), vec![BigLambda, Identifier, Dot, Identifier, LBracket, Identifier, RBracket]);
         assert_eq!(kinds("∀X. X"), vec![Forall, Identifier, Dot, Identifier]);
+    }
+
+    #[test]
+    fn bounds() {
+        use SfTokenType::*;
+        assert_eq!(kinds("ΛX<:Bool. x"), vec![BigLambda, Identifier, Subtype, Identifier, Dot, Identifier]);
+        assert_eq!(kinds("∀X <: Top. X"), vec![Forall, Identifier, Subtype, Identifier, Dot, Identifier]);
     }
 
     #[test]

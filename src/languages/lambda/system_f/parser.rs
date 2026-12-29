@@ -4,13 +4,13 @@
 //! term        ::= atom ( atom | "[" type "]" )*        (esquerda: `f [T] x` é `(f [T]) x`)
 //! atom        ::= IDENT | "true" | "false" | "(" term ")" | abstraction | tyabs | conditional
 //! abstraction ::= "λ" IDENT ":" type "." term
-//! tyabs       ::= "Λ" IDENT "." term                    (o corpo vai o mais à direita possível)
+//! tyabs       ::= "Λ" IDENT ("<:" type)? "." term                    (o corpo vai o mais à direita possível)
 //! conditional ::= "if" term "then" term "else" term
-//! type        ::= "∀" IDENT "." type | atype ("->" type)?
+//! type        ::= "∀" IDENT ("<:" type)? "." type | atype ("->" type)?
 //! atype       ::= IDENT | "(" type ")"
 //! ```
 //!
-//! Um identificador de tipo é uma variável de tipo, exceto `Bool`.
+//! Um identificador de tipo é uma variável de tipo, exceto `Bool` e `Top`.
 
 use crate::backbone::syntax::frontend::{delimited, parse_complete};
 use crate::backbone::Parser;
@@ -60,8 +60,13 @@ impl SfParser {
             Some(T::BigLambda) => {
                 stream.advance()?;
                 let param = stream.expect(T::Identifier)?;
+                let bound = Self::parse_bound(stream)?;
                 stream.expect(T::Dot)?;
-                Ok(Term::ty_abs(param.lexeme, Self::parse_term(stream)?))
+                let body = Self::parse_term(stream)?;
+                Ok(match bound {
+                    Some(bound) => Term::ty_abs_bounded(param.lexeme, bound, body),
+                    None => Term::ty_abs(param.lexeme, body),
+                })
             }
             Some(T::If) => {
                 stream.advance()?;
@@ -79,13 +84,23 @@ impl SfParser {
         }
     }
 
-    /// type ::= "∀" IDENT "." type | atype ("->" type)?
+    /// ("<:" type)?
+    pub(super) fn parse_bound(stream: &mut TokenStream<'_>) -> Result<Option<Type>, ParseError> {
+        if stream.peek_kind() == Some(T::Subtype) {
+            stream.advance()?;
+            return Ok(Some(Self::parse_type(stream)?));
+        }
+        Ok(None)
+    }
+
+    /// type ::= "∀" IDENT ("<:" type)? "." type | atype ("->" type)?
     pub(super) fn parse_type(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
         if stream.peek_kind() == Some(T::Forall) {
             stream.advance()?;
             let param = stream.expect(T::Identifier)?;
+            let bound = Self::parse_bound(stream)?.unwrap_or(Type::Top);
             stream.expect(T::Dot)?;
-            return Ok(Type::forall(param.lexeme, Self::parse_type(stream)?));
+            return Ok(Type::forall_bounded(param.lexeme, bound, Self::parse_type(stream)?));
         }
         let from = Self::parse_atomic_type(stream)?;
         if stream.peek_kind() == Some(T::Arrow) {
@@ -187,7 +202,29 @@ mod tests {
     }
 
     #[test]
+    fn bounded_quantification() {
+        assert_eq!(
+            parse_str("ΛX<:Bool. λx:X. x").unwrap(),
+            Term::ty_abs_bounded("X", Type::Bool, Term::lambda("x", Type::named("X"), var("x")))
+        );
+        // o corpo do ∀ não confunde o ponto do limite com o do λ
+        assert_eq!(
+            parse_str("λf:∀X<:Bool->Bool. X->X. f").unwrap(),
+            Term::lambda(
+                "f",
+                Type::forall_bounded("X", Type::arrow(Type::Bool, Type::Bool), Type::arrow(Type::named("X"), Type::named("X"))),
+                var("f")
+            )
+        );
+        assert_eq!(parse_str("f [Top]").unwrap(), Term::ty_app(var("f"), Type::Top));
+        // `∀X<:Top. T` é `∀X. T`
+        assert_eq!(parse_str("λf:∀X<:Top. X. f").unwrap(), parse_str("λf:∀X. X. f").unwrap());
+    }
+
+    #[test]
     fn errors() {
+        assert!(parse_str("ΛX<:. x").is_err());
+        assert!(parse_str("λx:∀X<:Bool X. x").is_err());
         assert!(parse_str("f [").is_err());
         assert!(parse_str("f []").is_err());
         assert!(parse_str("ΛX x").is_err());

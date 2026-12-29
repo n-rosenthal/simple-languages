@@ -15,6 +15,7 @@ use crate::languages::lambda::untyped::{
 use crate::languages::lambda::nameless::{NamelessTermsName, NamelessTermsNormal, NamelessTermsValue};
 use crate::languages::lambda::stlc_ext::ext_language::StlcExt;
 use crate::languages::lambda::stlc::{Stlc, StlcRtl};
+use crate::languages::lambda::f_sub::FSub;
 use crate::languages::lambda::system_f::SystemF;
 
 type MakeRunner = fn() -> Box<dyn Runner>;
@@ -75,6 +76,7 @@ const ENTRIES: &[LanguageEntry] = &[
     entry::<Stlc>(),
     entry::<StlcRtl>(),
     entry::<SystemF>(),
+    entry::<FSub>(),
     entry::<StlcExt>(),
     // Família: lambda (De Bruijn)
     entry::<NamelessTermsValue>(),

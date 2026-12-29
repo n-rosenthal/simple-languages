@@ -36,8 +36,8 @@ use super::term::FamilyTerm;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Poly<T, A> {
-    /// `ΛX. t`
-    TyAbs { param: String, body: Box<T> },
+    /// `ΛX. t`, ou `ΛX<:B. t` (o limite `B` só existe em linguagens com subtipagem)
+    TyAbs { param: String, bound: Option<A>, body: Box<T> },
     /// `t [T]`
     TyApp { func: Box<T>, arg: A },
 }
@@ -51,14 +51,34 @@ pub trait HasPoly<A>: FamilyTerm + Syntax {
 /// variáveis de tipo e a substituição sem captura.
 pub trait PolyType: Annotation + fmt::Display {
     fn tvar(name: String) -> Self;
-    fn forall(param: String, body: Self) -> Self;
-    fn as_forall(&self) -> Option<(&str, &Self)>;
+    /// `∀X<:bound. body`; o limite de um `∀X. T` comum é [`PolyType::top`].
+    fn forall(param: String, bound: Self, body: Self) -> Self;
+    /// `(X, limite, corpo)`.
+    fn as_forall(&self) -> Option<(&str, &Self, &Self)>;
+    /// O tipo `Top`, o limite de uma variável sem limite.
+    fn top() -> Self;
+    fn is_top(&self) -> bool;
     /// As variáveis de tipo livres.
     fn free_tyvars(&self) -> BTreeSet<String>;
     /// `[x ↦ with] self`, sem captura.
     fn substitute_ty(&self, x: &str, with: &Self) -> Self;
     /// Igualdade módulo renomeação de variáveis ligadas.
     fn alpha_eq(&self, other: &Self) -> bool;
+}
+
+/// O ambiente de tipos Δ: as variáveis de tipo em escopo, cada uma com o seu limite
+/// (`Top` para as que não têm).
+pub type TyEnv<A> = [(String, A)];
+
+/// O que a tipagem de `Poly` pergunta à disciplina de tipos da linguagem: como se
+/// comparam o argumento de `t [T]` e o limite, e o que é o tipo de um termo
+/// quando se olha para a sua forma (uma variável `X <: B` "é" um `B`).
+pub trait BoundPolicy<A: PolyType> {
+    /// `Δ ⊢ s <: t`.
+    fn subtype(env: &TyEnv<A>, s: &A, t: &A) -> bool;
+    /// Troca uma variável de tipo pelo seu limite, enquanto for uma variável
+    /// (a *promoção*, TAPL 26.3). Sem subtipagem, é a identidade.
+    fn expose(env: &TyEnv<A>, ty: &A) -> A;
 }
 
 /// Os termos que têm anotações de tipo. Os nós sem anotações usam o padrão
@@ -73,9 +93,11 @@ pub trait TypeSyntax<A: PolyType>: HasPoly<A> {
     /// Uma `ΛX` que liga `x` faz sombra; uma que liga uma variável livre em
     /// `ty` é renomeada antes (sem captura).
     fn substitute_type(&self, x: &str, ty: &A) -> Self {
-        if let Some(Poly::TyAbs { param, body }) = self.as_poly() {
+        if let Some(Poly::TyAbs { param, bound, body }) = self.as_poly() {
+            // o limite está fora do alcance de `ΛX`: é trocado mesmo quando há sombra
+            let bound = bound.as_ref().map(|b| b.substitute_ty(x, ty));
             if param == x {
-                return self.clone();
+                return Self::from_poly(Poly::TyAbs { param: param.clone(), bound, body: body.clone() });
             }
             let (param, body) = if ty.free_tyvars().contains(param) {
                 let mut avoid = ty.free_tyvars();
@@ -89,6 +111,7 @@ pub trait TypeSyntax<A: PolyType>: HasPoly<A> {
             };
             return Self::from_poly(Poly::TyAbs {
                 param,
+                bound,
                 body: Box::new(body.substitute_type(x, ty)),
             });
         }
@@ -113,9 +136,9 @@ pub fn type_names<T: TypeSyntax<A>, A: PolyType>(term: &T) -> BTreeSet<String> {
     names
 }
 
-/// `ty` só usa variáveis de tipo em `scope`?
-pub fn well_formed<A: PolyType>(ty: &A, scope: &[String]) -> Result<(), String> {
-    match ty.free_tyvars().into_iter().find(|name| !scope.contains(name)) {
+/// `ty` só usa variáveis de tipo do ambiente `env`?
+pub fn well_formed<A: PolyType>(ty: &A, env: &TyEnv<A>) -> Result<(), String> {
+    match ty.free_tyvars().into_iter().find(|name| !env.iter().any(|(bound, _)| bound == name)) {
         Some(name) => Err(name),
         None => Ok(()),
     }
@@ -177,6 +200,8 @@ pub enum PolyTypeError<Ty> {
     NotPolymorphic { found: Ty },
     /// Uma variável de tipo que nenhuma `ΛX` (nem `∀X`) liga.
     UnboundTypeVariable { name: String },
+    /// `t [T]` em que `T` não é subtipo do limite de `X`.
+    BoundViolation { arg: Ty, bound: Ty },
 }
 
 impl<Ty: fmt::Display> fmt::Display for PolyTypeError<Ty> {
@@ -186,6 +211,9 @@ impl<Ty: fmt::Display> fmt::Display for PolyTypeError<Ty> {
                 write!(f, "cannot apply a term of type `{found}` to a type; expected `∀X. T`")
             }
             Self::UnboundTypeVariable { name } => write!(f, "unbound type variable `{name}`"),
+            Self::BoundViolation { arg, bound } => {
+                write!(f, "type argument `{arg}` is not a subtype of the bound `{bound}`")
+            }
         }
     }
 }
@@ -209,7 +237,7 @@ where
         return Some((PolyStepRule::TApp, next, path));
     }
     match func.as_poly() {
-        Some(Poly::TyAbs { param, body }) => {
+        Some(Poly::TyAbs { param, body, .. }) => {
             Some((PolyStepRule::TAppTAbs, body.substitute_type(param, arg), vec![]))
         }
         _ => None,
@@ -237,7 +265,7 @@ where
         Poly::TyApp { func, arg } => {
             let func_derivation = sub(func).map_err(|e| e.under(0))?;
             let (param, body) = match func_derivation.conclusion.value.as_poly() {
-                Some(Poly::TyAbs { param, body }) => (param.clone(), body.clone()),
+                Some(Poly::TyAbs { param, body, .. }) => (param.clone(), body.clone()),
                 _ => {
                     return Err(Located::at(
                         PolyEvalError::NotATypeAbstraction {
@@ -265,55 +293,74 @@ where
 
 // --- tipagem ------------------------------------------------------------------------------
 
-/// `Γ ⊢ t : T` para um nó de `Poly`; `tyvars` são as variáveis de tipo em escopo.
-/// `sub` tipa um subtermo, com as variáveis de tipo em escopo para ele.
-pub fn type_poly<T, Ty, R, E>(
+/// `Γ; Δ ⊢ t : T` para um nó de `Poly`; `env` é Δ, as variáveis de tipo em escopo
+/// com os seus limites. `sub` tipa um subtermo, com o Δ dele.
+///
+/// ```text
+///   Γ; Δ, X<:B ⊢ t : T                 Γ; Δ ⊢ t1 : ∀X<:B. T12     Δ ⊢ T2 <: B
+///   ------------------------ (T-TAbs)  ---------------------------------- (T-TApp)
+///   Γ; Δ ⊢ ΛX<:B. t : ∀X<:B. T          Γ; Δ ⊢ t1 [T2] : [X ↦ T2] T12
+/// ```
+///
+/// Sem limite, `B` é `Top` e a segunda premissa de T-TApp é vazia.
+pub fn type_poly<T, Ty, P, R, E>(
     term: &T,
     ctx: &Context<Ty>,
-    tyvars: &[String],
+    env: &TyEnv<Ty>,
     node: &Poly<T, Ty>,
-    sub: &mut dyn FnMut(&[String], &T) -> Result<TypingDer<T, Ty, R>, Located<E>>,
+    sub: &mut dyn FnMut(&TyEnv<Ty>, &T) -> Result<TypingDer<T, Ty, R>, Located<E>>,
 ) -> Result<TypingDer<T, Ty, R>, Located<E>>
 where
     T: TypeSyntax<Ty>,
     Ty: PolyType,
+    P: BoundPolicy<Ty>,
     R: Rule + From<PolyTypingRule>,
     E: From<PolyTypeError<Ty>>,
 {
     let judgement = |ty| Typed::new(ctx.clone(), term.clone(), ty);
     match node {
-        Poly::TyAbs { param, body } => {
+        Poly::TyAbs { param, bound, body } => {
+            let bound = bound.clone().unwrap_or_else(Ty::top);
+            // o limite é escrito fora do alcance de `ΛX`
+            if let Err(name) = well_formed(&bound, env) {
+                return Err(Located::at(PolyTypeError::UnboundTypeVariable { name }.into(), vec![]));
+            }
             // `ΛX` que faz sombra a um `X` em escopo: o corpo usa outro nome
-            let (param, body) = if tyvars.contains(param) {
+            let (param, body) = if env.iter().any(|(name, _)| name == param) {
                 let mut avoid: BTreeSet<String> = type_names(&**body);
-                avoid.extend(tyvars.iter().cloned());
+                avoid.extend(env.iter().map(|(name, _)| name.clone()));
+                avoid.extend(bound.free_tyvars());
                 avoid.insert(param.clone());
                 let fresh = fresh_name(param, &avoid);
                 (fresh.clone(), body.substitute_type(param, &Ty::tvar(fresh)))
             } else {
                 (param.clone(), (**body).clone())
             };
-            let mut inner_vars = tyvars.to_vec();
-            inner_vars.push(param.clone());
-            let body = sub(&inner_vars, &body).map_err(|e| e.under(0))?;
-            let ty = Ty::forall(param, body.conclusion.ty.clone());
+            let mut inner = env.to_vec();
+            inner.push((param.clone(), bound.clone()));
+            let body = sub(&inner, &body).map_err(|e| e.under(0))?;
+            let ty = Ty::forall(param, bound, body.conclusion.ty.clone());
             Ok(Derivation::node(judgement(ty), PolyTypingRule::TAbs.into(), vec![body]))
         }
         Poly::TyApp { func, arg } => {
-            let func_derivation = sub(tyvars, func).map_err(|e| e.under(0))?;
-            if let Err(name) = well_formed(arg, tyvars) {
+            let func_derivation = sub(env, func).map_err(|e| e.under(0))?;
+            if let Err(name) = well_formed(arg, env) {
                 return Err(Located::at(PolyTypeError::UnboundTypeVariable { name }.into(), vec![]));
             }
-            let result = match func_derivation.conclusion.ty.as_forall() {
-                Some((x, body)) => body.substitute_ty(x, arg),
-                None => {
-                    return Err(Located::at(
-                        PolyTypeError::NotPolymorphic { found: func_derivation.conclusion.ty.clone() }
-                            .into(),
-                        vec![0],
-                    ))
-                }
+            let exposed = P::expose(env, &func_derivation.conclusion.ty);
+            let Some((x, bound, body)) = exposed.as_forall() else {
+                return Err(Located::at(
+                    PolyTypeError::NotPolymorphic { found: func_derivation.conclusion.ty.clone() }.into(),
+                    vec![0],
+                ));
             };
+            if !P::subtype(env, arg, bound) {
+                return Err(Located::at(
+                    PolyTypeError::BoundViolation { arg: arg.clone(), bound: bound.clone() }.into(),
+                    vec![],
+                ));
+            }
+            let result = body.substitute_ty(x, arg);
             Ok(Derivation::node(judgement(result), PolyTypingRule::TApp.into(), vec![func_derivation]))
         }
     }
@@ -332,16 +379,16 @@ pub fn rebuild_poly<T: HasPoly<A>, A: Clone>(node: &Poly<T, A>, children: Vec<T>
     let mut kids = children.into_iter();
     let child = Box::new(kids.next().expect("a type abstraction or application has one child"));
     T::from_poly(match node {
-        Poly::TyAbs { param, .. } => Poly::TyAbs { param: param.clone(), body: child },
+        Poly::TyAbs { param, bound, .. } => Poly::TyAbs { param: param.clone(), bound: bound.clone(), body: child },
         Poly::TyApp { arg, .. } => Poly::TyApp { func: child, arg: arg.clone() },
     })
 }
 
-/// `ΛX. t` e `ΛY. t` só são "o mesmo nó" com o mesmo nome (a α-equivalência de
+/// `ΛX. t` e `ΛY. t` só são "o mesmo nó" com o mesmo nome e o mesmo limite (a α-equivalência de
 /// *termos* não renomeia variáveis de tipo); as aplicações, com o mesmo argumento.
 pub fn same_node_poly<T, A: PartialEq>(a: &Poly<T, A>, b: &Poly<T, A>) -> bool {
     match (a, b) {
-        (Poly::TyAbs { param: x, .. }, Poly::TyAbs { param: y, .. }) => x == y,
+        (Poly::TyAbs { param: x, bound: bx, .. }, Poly::TyAbs { param: y, bound: by, .. }) => x == y && bx == by,
         (Poly::TyApp { arg: x, .. }, Poly::TyApp { arg: y, .. }) => x == y,
         _ => false,
     }
@@ -349,7 +396,8 @@ pub fn same_node_poly<T, A: PartialEq>(a: &Poly<T, A>, b: &Poly<T, A>) -> bool {
 
 pub fn fmt_poly<T: HasPoly<A>, A: PolyType>(node: &Poly<T, A>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match node {
-        Poly::TyAbs { param, body } => write!(f, "Λ{param}. {body}"),
+        Poly::TyAbs { param, bound: None, body } => write!(f, "Λ{param}. {body}"),
+        Poly::TyAbs { param, bound: Some(bound), body } => write!(f, "Λ{param}<:{bound}. {body}"),
         Poly::TyApp { func, arg } => {
             // `ΛX. t` e os outros termos abertos se estenderiam sobre o `[T]`
             if func.is_open() {
@@ -365,7 +413,10 @@ pub fn fmt_poly<T: HasPoly<A>, A: PolyType>(node: &Poly<T, A>, f: &mut fmt::Form
 pub fn latex_poly<T: HasPoly<A>, A: PolyType + crate::backbone::ToLatex>(node: &Poly<T, A>) -> String {
     use crate::backbone::ToLatex;
     match node {
-        Poly::TyAbs { param, body } => format!(r"\Lambda {param}.\, {}", body.to_latex()),
+        Poly::TyAbs { param, bound: None, body } => format!(r"\Lambda {param}.\, {}", body.to_latex()),
+        Poly::TyAbs { param, bound: Some(bound), body } => {
+            format!(r"\Lambda {param}{{<:}}{}.\, {}", bound.to_latex(), body.to_latex())
+        }
         Poly::TyApp { func, arg } => {
             let func_tex = if func.is_open() {
                 format!("({})", func.to_latex())
@@ -379,23 +430,28 @@ pub fn latex_poly<T: HasPoly<A>, A: PolyType + crate::backbone::ToLatex>(node: &
 
 pub fn outline_poly<T, A: PolyType>(node: &Poly<T, A>, sub: &dyn Fn(&T) -> Outline) -> Outline {
     match node {
-        Poly::TyAbs { param, body } => Outline::new(format!("Λ{param}"), vec![sub(body)]),
+        Poly::TyAbs { param, bound: None, body } => Outline::new(format!("Λ{param}"), vec![sub(body)]),
+        Poly::TyAbs { param, bound: Some(bound), body } => {
+            Outline::new(format!("Λ{param}<:{bound}"), vec![sub(body)])
+        }
         Poly::TyApp { func, arg } => Outline::new(format!("[{arg}]"), vec![sub(func)]),
     }
 }
 
-/// As anotações próprias de um nó `Poly`: o argumento de `t [T]`.
+/// As anotações próprias de um nó `Poly`: o argumento de `t [T]` e o limite de `ΛX<:B`.
 pub fn own_types_poly<T, A>(node: &Poly<T, A>) -> Vec<&A> {
     match node {
         Poly::TyApp { arg, .. } => vec![arg],
-        Poly::TyAbs { .. } => vec![],
+        Poly::TyAbs { bound, .. } => bound.iter().collect(),
     }
 }
 
-/// O nó `Poly` com o argumento de tipo trocado por `f(argumento)`.
+/// O nó `Poly` com o argumento (ou o limite) de tipo trocado por `f(argumento)`.
 pub fn map_own_types_poly<T: HasPoly<A> + Clone, A: Clone>(node: &Poly<T, A>, f: &dyn Fn(&A) -> A) -> T {
     T::from_poly(match node {
         Poly::TyApp { func, arg } => Poly::TyApp { func: func.clone(), arg: f(arg) },
-        Poly::TyAbs { param, body } => Poly::TyAbs { param: param.clone(), body: body.clone() },
+        Poly::TyAbs { param, bound, body } => {
+            Poly::TyAbs { param: param.clone(), bound: bound.as_ref().map(f), body: body.clone() }
+        }
     })
 }

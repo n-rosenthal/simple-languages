@@ -1,6 +1,8 @@
 //! Termos de System F (TAPL, cap. 23): `Bools` + `Lambda` anotado + `Poly`.
 //!
-//! `t ::= x | λx:T. t | t t | true | false | if t then t else t | ΛX. t | t [T]`
+//! `t ::= x | λx:T. t | t t | true | false | if t then t else t | ΛX<:T. t | t [T]`
+//!
+//! (`ΛX. t` é `ΛX<:Top. t`; os limites só são aceitos pela tipagem de F<:.)
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -120,7 +122,12 @@ impl Term {
 
     /// `ΛX. t`
     pub fn ty_abs(param: impl Into<String>, body: Term) -> Self {
-        Self::Poly(Poly::TyAbs { param: param.into(), body: Box::new(body) })
+        Self::Poly(Poly::TyAbs { param: param.into(), bound: None, body: Box::new(body) })
+    }
+
+    /// `ΛX<:B. t`
+    pub fn ty_abs_bounded(param: impl Into<String>, bound: Type, body: Term) -> Self {
+        Self::Poly(Poly::TyAbs { param: param.into(), bound: Some(bound), body: Box::new(body) })
     }
 
     /// `t [T]`

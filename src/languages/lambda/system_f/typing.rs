@@ -1,47 +1,33 @@
-//! Tipagem de `system-f` (TAPL, cap. 23): `Γ ⊢ t : T`, com as variáveis de tipo em escopo.
-//! As regras de `stlc` mais `T-TAbs` e `T-TApp` (ver [`crate::features::poly`]).
+//! Tipagem de `system-f` (TAPL, cap. 23) e de `f-sub` (cap. 26): `Γ; Δ ⊢ t : T`, com as
+//! variáveis de tipo em escopo (Δ) e os seus limites. As regras de `stlc` mais
+//! `T-TAbs` e `T-TApp` (ver [`crate::features::poly`]).
 //!
 //! Um tipo só pode usar variáveis de tipo que uma `ΛX` (ou um `∀X`) liga: `λx:Boool. x`
 //! é o erro `unbound type variable`, e não um tipo base novo (diferente de `stlc`).
+//!
+//! As duas linguagens compartilham este módulo e diferem na [`Discipline`]:
+//! [`SystemFTyping`] é `PolyTyping<Invariant>` e [`FSubTyping`], `PolyTyping<Kernel>`.
+//! Em F<: a aplicação aceita um argumento de subtipo (T-App com T-Sub embutida) e
+//! enxerga uma variável de tipo pelo seu limite.
 
 use std::fmt;
+use std::marker::PhantomData;
 
 use crate::backbone::render::outline::Located;
 use crate::backbone::semantics::{Order, Typing, TypingDerivation};
 use crate::backbone::Context;
 use crate::features::bools::{type_bools, BoolTypingRule};
 use crate::features::core::TypeError as CoreTypeError;
-use crate::features::lambda::{type_lambda, LamTypingRule, Lambda, LambdaTypeError};
-use crate::features::poly::{type_poly, well_formed, PolyTypeError, PolyTypingRule};
+use crate::features::lambda::{type_lambda, ArrowType, LamTypingRule, Lambda, LambdaTypeError};
+use crate::features::poly::{type_poly, well_formed, Poly, PolyTypeError, PolyTypingRule, TypeSyntax};
+use crate::backbone::semantics::{Derivation, Typed};
 
+use super::bounds::{Discipline, Invariant, Kernel};
 use super::terms::Term;
 use super::types::Type;
 
-crate::rules! {
-    pub enum TypingRule {
-        True => "T-True" { [] => r"\Gamma \vdash \mathsf{true} : \mathsf{Bool}" },
-        False => "T-False" { [] => r"\Gamma \vdash \mathsf{false} : \mathsf{Bool}" },
-        If => "T-If" {
-            [r"\Gamma \vdash t_1 : \mathsf{Bool}", r"\Gamma \vdash t_2 : T", r"\Gamma \vdash t_3 : T"]
-                => r"\Gamma \vdash \mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 : T"
-        },
-        Var => "T-Var" { [r"x{:}T \in \Gamma"] => r"\Gamma \vdash x : T" },
-        Abs => "T-Abs" {
-            [r"\Gamma,\, x{:}T_1 \vdash t_2 : T_2"]
-                => r"\Gamma \vdash \lambda x{:}T_1.\, t_2 : T_1 \to T_2"
-        },
-        App => "T-App" {
-            [r"\Gamma \vdash t_1 : T_{11} \to T_{12}", r"\Gamma \vdash t_2 : T_{11}"]
-                => r"\Gamma \vdash t_1\ t_2 : T_{12}"
-        },
-        TAbs => "T-TAbs" {
-            [r"\Gamma \vdash t_2 : T_2"] => r"\Gamma \vdash \Lambda X.\, t_2 : \forall X.\, T_2"
-        },
-        TApp => "T-TApp" {
-            [r"\Gamma \vdash t_1 : \forall X.\, T_{12}"]
-                => r"\Gamma \vdash t_1\ [T_2] : [X \mapsto T_2]\, T_{12}"
-        },
-    }
+crate::compose_rules! {
+    pub enum TypingRule { Bool(BoolTypingRule), Lam(LamTypingRule), Poly(PolyTypingRule) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +36,10 @@ pub enum TypeError {
     UnboundTypeVariable { name: String },
     NotAFunction { found: Type },
     NotPolymorphic { found: Type },
+    /// `t [T]` com `T` fora do limite de `X`.
+    BoundViolation { arg: Type, bound: Type },
+    /// `Top` ou um limite em System F, que não os tem.
+    OutsideTheLanguage { found: Type },
     ArgumentMismatch { expected: Type, found: Type },
     InvalidCondition { found: Type },
     BranchTypeMismatch { then_type: Type, else_type: Type },
@@ -66,6 +56,13 @@ impl fmt::Display for TypeError {
             Self::NotPolymorphic { found } => {
                 write!(f, "cannot apply a term of type `{found}` to a type; expected `∀X. T`")
             }
+            Self::BoundViolation { arg, bound } => {
+                write!(f, "type argument `{arg}` is not a subtype of the bound `{bound}`")
+            }
+            Self::OutsideTheLanguage { found } => write!(
+                f,
+                "`{found}` is not part of this language: `Top` and bounded quantification belong to f-sub"
+            ),
             Self::ArgumentMismatch { expected, found } => {
                 write!(f, "argument has type `{found}`, but the function expects `{expected}`")
             }
@@ -79,35 +76,6 @@ impl fmt::Display for TypeError {
 }
 
 impl std::error::Error for TypeError {}
-
-impl From<BoolTypingRule> for TypingRule {
-    fn from(rule: BoolTypingRule) -> Self {
-        match rule {
-            BoolTypingRule::True => Self::True,
-            BoolTypingRule::False => Self::False,
-            BoolTypingRule::If => Self::If,
-        }
-    }
-}
-
-impl From<LamTypingRule> for TypingRule {
-    fn from(rule: LamTypingRule) -> Self {
-        match rule {
-            LamTypingRule::Var => Self::Var,
-            LamTypingRule::Abs => Self::Abs,
-            LamTypingRule::App => Self::App,
-        }
-    }
-}
-
-impl From<PolyTypingRule> for TypingRule {
-    fn from(rule: PolyTypingRule) -> Self {
-        match rule {
-            PolyTypingRule::TAbs => Self::TAbs,
-            PolyTypingRule::TApp => Self::TApp,
-        }
-    }
-}
 
 impl From<CoreTypeError<Type>> for TypeError {
     fn from(error: CoreTypeError<Type>) -> Self {
@@ -138,45 +106,94 @@ impl From<PolyTypeError<Type>> for TypeError {
         match error {
             PolyTypeError::NotPolymorphic { found } => Self::NotPolymorphic { found },
             PolyTypeError::UnboundTypeVariable { name } => Self::UnboundTypeVariable { name },
+            PolyTypeError::BoundViolation { arg, bound } => Self::BoundViolation { arg, bound },
         }
     }
 }
 
-pub struct SystemFTyping;
+/// A tipagem de uma linguagem com `Poly` sobre o [`Type`] compartilhado, para a
+/// disciplina `D`.
+pub struct PolyTyping<D: Discipline>(PhantomData<D>);
 
-impl SystemFTyping {
-    /// `Γ; Δ ⊢ t : T`, com `tyvars` = Δ, as variáveis de tipo em escopo.
+/// System F: tipos comparados módulo α, sem `Top` nem limites.
+pub type SystemFTyping = PolyTyping<Invariant>;
+/// F<: (kernel): subtipagem, `Top` e quantificação limitada.
+pub type FSubTyping = PolyTyping<Kernel>;
+
+impl<D: Discipline> PolyTyping<D> {
+    /// `Γ; Δ ⊢ t : T`, com `env` = Δ, as variáveis de tipo em escopo e os seus limites.
     pub fn locate_in(
         ctx: &Context<Type>,
-        tyvars: &[String],
+        env: &[(String, Type)],
         term: &Term,
     ) -> Result<TypingDerivation<Self>, Located<TypeError>> {
+        // os tipos que o termo escreve precisam existir na disciplina
+        let outside = |found: &Type| Located::at(TypeError::OutsideTheLanguage { found: found.clone() }, vec![]);
+        for ty in term.own_types() {
+            if !D::admits(ty) {
+                return Err(outside(ty));
+            }
+        }
+        if let Term::Poly(Poly::TyAbs { bound: Some(bound), .. }) = term {
+            if !D::BOUNDED {
+                return Err(outside(bound));
+            }
+        }
         match term {
             Term::Bool(node) => type_bools(
                 term,
                 ctx,
                 node,
                 Order::LeftToRight,
-                &mut |child: &Term| Self::locate_in(ctx, tyvars, child),
+                &mut |child: &Term| Self::locate_in(ctx, env, child),
             ),
+            // T-App com subsunção: o argumento só precisa ser subtipo do domínio, e o
+            // tipo da função é visto pelo seu limite quando é uma variável de tipo
+            Term::Lam(Lambda::App { func, arg }) => {
+                let func_derivation = Self::locate_in(ctx, env, func).map_err(|e| e.under(0))?;
+                let arg_derivation = Self::locate_in(ctx, env, arg).map_err(|e| e.under(1))?;
+                let func_type = func_derivation.conclusion.ty.clone();
+                let exposed = D::expose(env, &func_type);
+                let Some((from, to)) = exposed.as_arrow() else {
+                    return Err(Located::at(TypeError::NotAFunction { found: func_type }, vec![0]));
+                };
+                if !D::subtype(env, &arg_derivation.conclusion.ty, from) {
+                    return Err(Located::at(
+                        TypeError::ArgumentMismatch {
+                            expected: from.clone(),
+                            found: arg_derivation.conclusion.ty.clone(),
+                        },
+                        vec![1],
+                    ));
+                }
+                Ok(Derivation::node(
+                    Typed::new(ctx.clone(), term.clone(), to.clone()),
+                    LamTypingRule::App.into(),
+                    vec![func_derivation, arg_derivation],
+                ))
+            }
             Term::Lam(node) => {
                 // a anotação de uma λ só pode usar variáveis de tipo em escopo
                 if let Lambda::Abs { ann, .. } = node {
-                    if let Err(name) = well_formed(ann, tyvars) {
+                    if let Err(name) = well_formed(ann, env) {
                         return Err(Located::at(TypeError::UnboundTypeVariable { name }, vec![]));
                     }
                 }
-                let mut sub = |inner: &Context<Type>, child: &Term| Self::locate_in(inner, tyvars, child);
+                let mut sub = |inner: &Context<Type>, child: &Term| Self::locate_in(inner, env, child);
                 type_lambda(term, ctx, node, true, &mut sub)
             }
-            Term::Poly(node) => type_poly(term, ctx, tyvars, node, &mut |vars: &[String], child: &Term| {
-                Self::locate_in(ctx, vars, child)
-            }),
+            Term::Poly(node) => type_poly::<_, _, D, _, _>(
+                term,
+                ctx,
+                env,
+                node,
+                &mut |inner: &[(String, Type)], child: &Term| Self::locate_in(ctx, inner, child),
+            ),
         }
     }
 }
 
-impl Typing for SystemFTyping {
+impl<D: Discipline> Typing for PolyTyping<D> {
     type Term = Term;
     type Type = Type;
     type Rule = TypingRule;
@@ -188,6 +205,11 @@ impl Typing for SystemFTyping {
 
     fn error_path(term: &Term) -> Option<Vec<usize>> {
         Self::locate_in(&Context::empty(), &[], term).err().map(|located| located.path)
+    }
+
+    /// Com subtipos, o tipo depois de um passo é um subtipo do de antes.
+    fn preserves(before: &Type, after: &Type) -> bool {
+        D::subtype(&[], after, before)
     }
 }
 

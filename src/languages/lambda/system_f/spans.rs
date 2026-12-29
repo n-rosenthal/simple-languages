@@ -40,6 +40,7 @@ fn atom(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
         Some(T::BigLambda) => {
             let start = stream.next().map_or(0, |t| t.span.start);
             stream.expect(T::Identifier)?;
+            SfParser::parse_bound(stream)?;
             stream.expect(T::Dot)?;
             let body = term(stream)?;
             Ok(SpanTree::covering(start, vec![body]))
@@ -64,21 +65,50 @@ fn atom(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
     }
 }
 
-/// Está dentro de um tipo: entre `:` e o `.` da λ, entre `[` e `]`, ou depois de `∀`?
-/// O ponto de um `∀X.` pertence ao tipo; o que fecha a anotação de uma λ é o outro.
+/// Um tipo aberto à esquerda do token: a anotação de uma λ (`:` até o seu ponto), o
+/// argumento `[T]` ou o limite (`<:` até o ponto da `ΛX` ou do `∀X`). O ponto de
+/// um `∀X.` pertence ao tipo, então cada `∀` aberto consome um ponto antes que a
+/// anotação possa fechar.
+struct Open {
+    close: Option<T>,
+    foralls: usize,
+}
+
 fn in_type(tokens: &[crate::backbone::syntax::frontend::Token<T>], i: usize) -> bool {
-    let mut open_foralls = 0usize; // `∀X.` vistos de trás para frente, cujo ponto já passou
-    for j in (0..i).rev() {
-        match tokens[j].kind {
-            T::LBracket | T::Colon => return true,
-            T::RBracket | T::Lambda | T::BigLambda => return false,
-            T::Forall => open_foralls = open_foralls.saturating_sub(1),
-            T::Dot if j >= 2 && tokens[j - 2].kind == T::Forall => open_foralls += 1,
-            T::Dot => return false,
+    let mut stack: Vec<Open> = Vec::new();
+    for token in &tokens[..i] {
+        match token.kind {
+            T::Colon => stack.push(Open { close: None, foralls: 0 }),
+            T::Subtype => stack.push(Open { close: Some(T::Subtype), foralls: 0 }),
+            T::LBracket => stack.push(Open { close: Some(T::RBracket), foralls: 0 }),
+            T::Forall => {
+                if let Some(top) = stack.last_mut() {
+                    top.foralls += 1;
+                }
+            }
+            T::RBracket => {
+                if stack.last().is_some_and(|top| top.close == Some(T::RBracket)) {
+                    stack.pop();
+                }
+            }
+            T::Dot => match stack.last_mut() {
+                Some(top) if top.foralls > 0 => top.foralls -= 1,
+                Some(top) if top.close == Some(T::RBracket) => {}
+                Some(_) => {
+                    let closed = stack.pop();
+                    // o ponto que fecha um limite é o do `∀X<:B.` de fora, se houver
+                    if closed.is_some_and(|open| open.close == Some(T::Subtype)) {
+                        if let Some(outer) = stack.last_mut() {
+                            outer.foralls = outer.foralls.saturating_sub(1);
+                        }
+                    }
+                }
+                None => {}
+            },
             _ => {}
         }
     }
-    false
+    !stack.is_empty()
 }
 
 pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
@@ -87,6 +117,7 @@ pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
         match tokens[i].kind {
             T::Lambda | T::BigLambda | T::Forall => C::Binder,
             T::Dot | T::Colon | T::LParen | T::RParen | T::LBracket | T::RBracket => C::Punct,
+            T::Subtype => C::Operator,
             T::Arrow => C::Operator,
             T::True | T::False => C::Literal,
             T::If | T::Then | T::Else => C::Keyword,

@@ -291,3 +291,11 @@ O monolito (=ExtTerm=, =ExtType=, =extensions.rs=, =ext_syntax.rs=, =ext_bridge.
 - *Semântica*: call-by-value; =ΛX. t= é valor e não se reduz sob =Λ=. =E-TApp= (congruência) e =E-TAppTAbs=; no passo grande, =E-TAbs= e =E-TApp= com duas premissas.
 - *Sintaxe*: =ΛX. t= (ou =/\X. t=), =forall X. T= (ou =∀=), =t [T]= pós-fixo, associando à esquerda junto com a aplicação (=f [T] x= é =(f [T]) x=).
 - *Limite*: a α-equivalência de /termos/ não renomeia variáveis de tipo (=same_node= de =ΛX= compara o nome); as comparações de tipos usam =alpha_eq=. Sem compilação para a máquina virtual e sem =nameless=.
+
+* F<: (=f-sub=): a mesma sintaxe, outra disciplina de tipos
+=f-sub= (=languages/lambda/f_sub/=, TAPL cap. 26) é System F com subtipagem, o tipo =Top= e quantificação limitada (=ΛX<:B. t=, =∀X<:B. T=). Não tem termos, léxico, parser nem semântica operacional próprios: usa os de =system-f=, porque o limite não afeta a execução. A variação é uma /política/ sobre o mesmo =Type=, no módulo =system_f/bounds.rs=.
+- *=Poly::TyAbs= ganhou =bound: Option<A>=* e =PolyType= ganhou =top= e o limite em =forall=/=as_forall=. A tipagem de =Poly= leva =Δ= com os limites (=&[(String, A)]=) e consulta uma =BoundPolicy= (=subtype=, =expose=). =T-TApp= exige =T2 <: B=; o erro é =BoundViolation=.
+- *Duas disciplinas*: =Invariant= (System F: α-equivalência; =Top= e limites são recusados com =OutsideTheLanguage=) e =Kernel= (F<:). =PolyTyping<D>= é a tipagem das duas: =SystemFTyping= e =FSubTyping=.
+- *Kernel F<:*: =SA-Top=, =SA-TVar= (a variável vale o seu limite), =SA-Arrow= (contra/covariante) e =SA-All= com limites /equivalentes/ (mutuamente subtipos), o que mantém a relação decidível. A aplicação aceita argumento de subtipo e enxerga o tipo de uma variável pelo limite (/promoção/).
+- *Sintaxe*: =ΛX<:B. t=, =∀X<:B. T=; =∀X. T= é =∀X<:Top. T=. =Top= passou a ser nome reservado de tipo (em =system-f= a tipagem o recusa).
+- *Limites conhecidos*: =Subtyping for Type= (usado pelo =if= em =features/bools.rs=) é a subtipagem num ambiente vazio, então =ΛX<:Bool. λx:X. if x then …= é recusado (a condição pede =Bool=, e =X= não tem limite aí); o =join= dos ramos de um =if= é o padrão (um é subtipo do outro, senão erro, sem =Top= como junção). Sem subtipagem entre tipos recursivos.

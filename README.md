@@ -12,3 +12,30 @@ está é uma versão inicial da documentação do projeto `simple-languages`.
 todas as linguagens são expostas em um /front-end/ em WASM e podem ser testadas online (é necessário, no entanto, no presente momento, servir você mesmo o servidor local); as implementações contam com interpretadores e compiladores próprios, além de demonstrações da sintaxe, do sistema de tipos e da avaliação.
 
 enquanto projeto de estudos, este repositório também busca armazenar o aprendizado do autor sobre o TAPL, bem como de outras fontes; a ideia é que o conhecimento seja partilhado com outros desenvolvedores e que sirva de base para as implementações.
+
+## o que há aqui
+
+o código está organizado em três camadas (ver `docs/2026-12-17-language-families-design.md`):
+
+- `src/backbone/`: a maquinaria comum (sintaxe e binders, semântica, regras e derivações, renderização, máquina de pilha, o trait `Language`);
+- `src/features/`: os *fragmentos*, pedaços de linguagem reutilizáveis (`Bools`, `Nats`, `Lambda`, `Lets`, `Pairs`, `Records`, `Variants`, `Refs`, `Exceptions`, `Recursive`, `Fix`, `Polymorphism`, ...), cada um com sintaxe, passo pequeno, passo grande, tipagem, impressão e LaTeX;
+- `src/languages/`: as linguagens, cada uma uma composição de fragmentos, agrupadas em famílias.
+
+| família | linguagens |
+|---|---|
+| `arith` | `arith`, `untyped-arith`, `typed-arith`, `arith-extensions` (e variantes de ordem) |
+| `lambda` | `lambda`, `lambda-name`, `lambda-normal`, `stlc`, `stlc-rtl`, `system-f`, `f-sub`, `stlc-ext`, `nameless` |
+
+o `stlc-ext` (unit, `let`, pares, registros, variantes, referências, exceções, tipos recursivos, `fix`/`letrec` e subtipos) o `system-f` (polimorfismo universal, TAPL cap. 23) e o `f-sub` (quantificação limitada, cap. 26) são os que mais usam os fragmentos; `docs/fragmentos.org` explica cada um.
+
+## como usar
+
+```
+cargo test                                    # testes, leis genéricas e o golden de todas as linguagens
+cargo run --bin tapl -- stlc-ext              # REPL (`:type`, `:small`, `:big`, `:latex`, `:laws`, `:full`)
+cargo run --bin tapl -- system-f full "(ΛX. λx:X. x) [Bool] true"
+cargo run --bin tapl -- f-sub full "(ΛX<:Bool. λx:X. x) [Bool] true"
+```
+
+as leis genéricas (progresso, preservação, passo pequeno × passo grande) rodam para qualquer linguagem registrada em `src/registry.rs`; uma linguagem nova só precisa implementar `Language`.
+

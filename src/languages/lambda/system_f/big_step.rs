@@ -19,32 +19,8 @@ use super::terms::Term;
 /// Profundidade máxima da derivação (protege da divergência e da pilha do WebAssembly).
 pub const MAX_DEPTH: usize = 200;
 
-crate::rules! {
-    pub enum EvalRule {
-        True => "E-True" { [] => r"\mathsf{true} \Downarrow \mathsf{true}" },
-        False => "E-False" { [] => r"\mathsf{false} \Downarrow \mathsf{false}" },
-        IfTrue => "E-IfTrue" {
-            [r"t_1 \Downarrow \mathsf{true}", r"t_2 \Downarrow v"]
-                => r"\mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \Downarrow v"
-        },
-        IfFalse => "E-IfFalse" {
-            [r"t_1 \Downarrow \mathsf{false}", r"t_3 \Downarrow v"]
-                => r"\mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \Downarrow v"
-        },
-        Abs => "E-Abs" { [] => r"\lambda x{:}T.\, t \Downarrow \lambda x{:}T.\, t" },
-        App => "E-App" {
-            [
-                r"t_1 \Downarrow \lambda x{:}T.\, t_{12}",
-                r"t_2 \Downarrow v_2",
-                r"[x \mapsto v_2]\, t_{12} \Downarrow v"
-            ] => r"t_1\ t_2 \Downarrow v"
-        },
-        TAbs => "E-TAbs" { [] => r"\Lambda X.\, t \Downarrow \Lambda X.\, t" },
-        TApp => "E-TApp" {
-            [r"t_1 \Downarrow \Lambda X.\, t_{12}", r"[X \mapsto T_2]\, t_{12} \Downarrow v"]
-                => r"t_1\ [T_2] \Downarrow v"
-        },
-    }
+crate::compose_rules! {
+    pub enum EvalRule { Value(ValueRule), Bool(BoolEvalRule), Lam(LamEvalRule), Poly(PolyEvalRule) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,48 +61,15 @@ impl SystemFBigStep {
         match term {
             Term::Bool(Bools::True) => Ok(Derivation::axiom(
                 Eval { term: term.clone(), value: term.clone() },
-                EvalRule::True,
+                ValueRule::Value.into(),
             )),
             Term::Bool(Bools::False) => Ok(Derivation::axiom(
                 Eval { term: term.clone(), value: term.clone() },
-                EvalRule::False,
+                ValueRule::Value.into(),
             )),
             Term::Bool(node) => eval_bools(term, node, &mut sub),
             Term::Lam(node) => eval_lambda(term, node, true, &mut sub),
             Term::Poly(node) => eval_poly(term, node, &mut sub),
-        }
-    }
-}
-
-impl From<BoolEvalRule> for EvalRule {
-    fn from(rule: BoolEvalRule) -> Self {
-        match rule {
-            BoolEvalRule::IfTrue => Self::IfTrue,
-            BoolEvalRule::IfFalse => Self::IfFalse,
-        }
-    }
-}
-
-impl From<ValueRule> for EvalRule {
-    fn from(_: ValueRule) -> Self {
-        Self::True
-    }
-}
-
-impl From<LamEvalRule> for EvalRule {
-    fn from(rule: LamEvalRule) -> Self {
-        match rule {
-            LamEvalRule::Abs => Self::Abs,
-            LamEvalRule::App => Self::App,
-        }
-    }
-}
-
-impl From<PolyEvalRule> for EvalRule {
-    fn from(rule: PolyEvalRule) -> Self {
-        match rule {
-            PolyEvalRule::TAbs => Self::TAbs,
-            PolyEvalRule::TApp => Self::TApp,
         }
     }
 }
@@ -197,7 +140,7 @@ mod tests {
     #[test]
     fn a_type_application_has_two_premises() {
         let derivation = SystemFBigStep::evaluate(&parse("(ΛX. λx:X. x) [Bool]")).unwrap();
-        assert_eq!(derivation.rule, EvalRule::TApp);
+        assert_eq!(derivation.rule, EvalRule::Poly(PolyEvalRule::TApp));
         assert_eq!(derivation.premises.len(), 2);
     }
 
