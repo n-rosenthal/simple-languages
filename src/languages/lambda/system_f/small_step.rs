@@ -16,63 +16,9 @@ use crate::features::poly::{step_poly, PolyStepRule};
 
 use super::terms::Term;
 
-crate::rules! {
-    pub enum StepRule {
-        App1 => "E-App1" {
-            [r"t_1 \to t_1'"] => r"t_1\ t_2 \to t_1'\ t_2"
-        },
-        App2 => "E-App2" {
-            [r"t_2 \to t_2'"] => r"v_1\ t_2 \to v_1\ t_2'"
-        },
-        AppAbs => "E-AppAbs" {
-            [] => r"(\lambda x{:}T_{11}.\, t_{12})\ v_2 \to [x \mapsto v_2]\, t_{12}"
-        },
-        TApp => "E-TApp" {
-            [r"t_1 \to t_1'"] => r"t_1\ [T_2] \to t_1'\ [T_2]"
-        },
-        TAppTAbs => "E-TAppTAbs" {
-            [] => r"(\Lambda X.\, t_{12})\ [T_2] \to [X \mapsto T_2]\, t_{12}"
-        },
-        If => "E-If" {
-            [r"t_1 \to t_1'"]
-                => r"\mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \to \mathsf{if}\ t_1'\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3"
-        },
-        IfTrue => "E-IfTrue" {
-            [] => r"\mathsf{if}\ \mathsf{true}\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \to t_2"
-        },
-        IfFalse => "E-IfFalse" {
-            [] => r"\mathsf{if}\ \mathsf{false}\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 \to t_3"
-        },
-    }
-}
-
-impl From<BoolStepRule> for StepRule {
-    fn from(rule: BoolStepRule) -> Self {
-        match rule {
-            BoolStepRule::IfTrue => Self::IfTrue,
-            BoolStepRule::IfFalse => Self::IfFalse,
-            BoolStepRule::If => Self::If,
-        }
-    }
-}
-
-impl From<ByValueRule> for StepRule {
-    fn from(rule: ByValueRule) -> Self {
-        match rule {
-            ByValueRule::App1 => Self::App1,
-            ByValueRule::App2 => Self::App2,
-            ByValueRule::AppAbs => Self::AppAbs,
-        }
-    }
-}
-
-impl From<PolyStepRule> for StepRule {
-    fn from(rule: PolyStepRule) -> Self {
-        match rule {
-            PolyStepRule::TApp => Self::TApp,
-            PolyStepRule::TAppTAbs => Self::TAppTAbs,
-        }
-    }
+// as regras são as dos fragmentos, compostas
+crate::compose_rules! {
+    pub enum StepRule { Bool(BoolStepRule), Lam(ByValueRule), Poly(PolyStepRule) }
 }
 
 pub struct SystemFSmallStep;
@@ -120,14 +66,14 @@ mod tests {
     #[test]
     fn a_type_application_instantiates_the_body() {
         let step = SystemFSmallStep::step(&parse("(ΛX. λx:X. x) [Bool]")).unwrap();
-        assert_eq!(step.rule, StepRule::TAppTAbs);
+        assert_eq!(step.rule, StepRule::Poly(PolyStepRule::TAppTAbs));
         assert_eq!(step.to, parse("λx:Bool. x"));
     }
 
     #[test]
     fn the_instance_is_applied() {
         let trace = run::<SystemFSmallStep>(parse("(ΛX. λx:X. x) [Bool] true"));
-        assert_eq!(trace.rules(), vec![StepRule::App1, StepRule::AppAbs]);
+        assert_eq!(trace.rules(), vec![StepRule::Lam(ByValueRule::App1), StepRule::Lam(ByValueRule::AppAbs)]);
         assert_eq!(trace.final_state, parse("true"));
     }
 
@@ -141,7 +87,7 @@ mod tests {
     #[test]
     fn the_function_of_a_type_application_is_reduced_first() {
         let trace = run::<SystemFSmallStep>(parse("((λf:∀X. X->X. f) (ΛX. λx:X. x)) [Bool]"));
-        assert_eq!(trace.rules(), vec![StepRule::TApp, StepRule::TAppTAbs]);
+        assert_eq!(trace.rules(), vec![StepRule::Poly(PolyStepRule::TApp), StepRule::Poly(PolyStepRule::TAppTAbs)]);
         assert_eq!(trace.final_state, parse("λx:Bool. x"));
     }
 

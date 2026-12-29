@@ -17,31 +17,8 @@ use crate::features::poly::{type_poly, well_formed, PolyTypeError, PolyTypingRul
 use super::terms::Term;
 use super::types::Type;
 
-crate::rules! {
-    pub enum TypingRule {
-        True => "T-True" { [] => r"\Gamma \vdash \mathsf{true} : \mathsf{Bool}" },
-        False => "T-False" { [] => r"\Gamma \vdash \mathsf{false} : \mathsf{Bool}" },
-        If => "T-If" {
-            [r"\Gamma \vdash t_1 : \mathsf{Bool}", r"\Gamma \vdash t_2 : T", r"\Gamma \vdash t_3 : T"]
-                => r"\Gamma \vdash \mathsf{if}\ t_1\ \mathsf{then}\ t_2\ \mathsf{else}\ t_3 : T"
-        },
-        Var => "T-Var" { [r"x{:}T \in \Gamma"] => r"\Gamma \vdash x : T" },
-        Abs => "T-Abs" {
-            [r"\Gamma,\, x{:}T_1 \vdash t_2 : T_2"]
-                => r"\Gamma \vdash \lambda x{:}T_1.\, t_2 : T_1 \to T_2"
-        },
-        App => "T-App" {
-            [r"\Gamma \vdash t_1 : T_{11} \to T_{12}", r"\Gamma \vdash t_2 : T_{11}"]
-                => r"\Gamma \vdash t_1\ t_2 : T_{12}"
-        },
-        TAbs => "T-TAbs" {
-            [r"\Gamma \vdash t_2 : T_2"] => r"\Gamma \vdash \Lambda X.\, t_2 : \forall X.\, T_2"
-        },
-        TApp => "T-TApp" {
-            [r"\Gamma \vdash t_1 : \forall X.\, T_{12}"]
-                => r"\Gamma \vdash t_1\ [T_2] : [X \mapsto T_2]\, T_{12}"
-        },
-    }
+crate::compose_rules! {
+    pub enum TypingRule { Bool(BoolTypingRule), Lam(LamTypingRule), Poly(PolyTypingRule) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,35 +56,6 @@ impl fmt::Display for TypeError {
 }
 
 impl std::error::Error for TypeError {}
-
-impl From<BoolTypingRule> for TypingRule {
-    fn from(rule: BoolTypingRule) -> Self {
-        match rule {
-            BoolTypingRule::True => Self::True,
-            BoolTypingRule::False => Self::False,
-            BoolTypingRule::If => Self::If,
-        }
-    }
-}
-
-impl From<LamTypingRule> for TypingRule {
-    fn from(rule: LamTypingRule) -> Self {
-        match rule {
-            LamTypingRule::Var => Self::Var,
-            LamTypingRule::Abs => Self::Abs,
-            LamTypingRule::App => Self::App,
-        }
-    }
-}
-
-impl From<PolyTypingRule> for TypingRule {
-    fn from(rule: PolyTypingRule) -> Self {
-        match rule {
-            PolyTypingRule::TAbs => Self::TAbs,
-            PolyTypingRule::TApp => Self::TApp,
-        }
-    }
-}
 
 impl From<CoreTypeError<Type>> for TypeError {
     fn from(error: CoreTypeError<Type>) -> Self {
