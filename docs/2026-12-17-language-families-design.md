@@ -163,9 +163,38 @@ What the design left open, now settled:
   (`type_lambda`) receives the extended context.
 - **Policy:** `OrderPolicy` and `Strategy` stay type parameters.
 
-Still open: `nameless` and `stlc-ext` are not on fragments; `org/arith.org` does
-not yet tangle the fragments (needs Emacs); the browser notation switcher and
-the WASM build were not tested.
+## Progress after the trial (2026-12-28)
+
+Merged into `main`, one step each, with `cargo test` and the golden after every one:
+
+- **Fragments:** `Lets`, `Pairs`, `Records`, `Variants`, `Refs` (store), `Exceptions`,
+  `Recursive` (iso-recursive `fold`/`unfold`), `Fix` (and `letrec` as parser sugar),
+  `Polymorphism` (`ΛX. t`, `t [T]`). The shared standard type is `features/ty.rs`
+  (`Ty`, with the `Subtyping` policy, `μ` and type variables).
+- **`stlc-ext`** is composed from fragments and is a `Language`. Its state is the
+  configuration `t | μ` (a `Program`, which also carries the store typing `Σ`), so
+  it uses the generic runner, session, JSON report, laws and golden. Two things the
+  generic laws needed: preservation with subtyping asks `after <: before`
+  (`Typing::preserves`), and an uncaught `raise` is a small-step result with no
+  big-step derivation, so it is outside two laws.
+- **`system-f`** (TAPL ch. 23) is a new language in the `lambda` family with its own
+  `Type`. The backbone did not change: a small trait, `TypeSyntax`, next to
+  `Syntax`, gives substitution of types in terms (`[X ↦ T] t`, with shadowing and
+  capture handling). Its rule enums are composed from the fragments with
+  `compose_rules!`.
+- **`stlc` keeps its own rule enums** on purpose: its LaTeX shows annotations
+  (`λx:T`), which the fragments, shared with the untyped calculus, do not.
+
+Still open:
+
+- `nameless` is not on fragments (judged low value).
+- Subtyping between `μ` types (Amber rule, TAPL ch. 21) and F-sub (ch. 26).
+- `stlc`, `stlc-rtl` and `system-f` still repeat a lexer and a parser for `λ`, `if`
+  and application; extracting them touches error messages, spans and the golden of
+  several languages.
+- `org/arith.org` does not yet tangle the fragments (needs Emacs); the browser
+  notation switcher, the page for `stlc-ext` and `system-f`, and the WASM build
+  were not tested in a browser.
 
 ## Left to the builder
 
