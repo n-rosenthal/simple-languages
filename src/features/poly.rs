@@ -89,6 +89,16 @@ pub trait TypeSyntax<A: PolyType>: HasPoly<A> {
     /// O nó com cada anotação própria trocada por `f(anotação)`; os filhos ficam como estão.
     fn map_own_types(&self, f: &dyn Fn(&A) -> A) -> Self;
 
+    /// A variável de tipo que o nó liga (fora a `ΛX` do próprio [`Poly`]) e os filhos
+    /// em que ela vale, como o `unpack` de `Exist`. Padrão: nenhuma.
+    fn type_binder(&self) -> Option<(&str, &'static [usize])> {
+        None
+    }
+    /// O nó com a variável de tipo que liga renomeada para `name`; os filhos não mudam.
+    fn rename_type_binder(&self, _name: String) -> Self {
+        self.clone()
+    }
+
     /// `[x ↦ ty] self`: troca a variável de tipo `x` em todas as anotações.
     /// Uma `ΛX` que liga `x` faz sombra; uma que liga uma variável livre em
     /// `ty` é renomeada antes (sem captura).
@@ -116,6 +126,40 @@ pub trait TypeSyntax<A: PolyType>: HasPoly<A> {
             });
         }
         let mapped = self.map_own_types(&|annotation| annotation.substitute_ty(x, ty));
+        if let Some((binder, scope)) = self.type_binder() {
+            let binder = binder.to_string();
+            let kids = self.children();
+            // as anotações do próprio nó e os filhos fora do escopo veem o `x` de fora
+            let outside = |i: usize, kid: &Self| {
+                if scope.contains(&i) { kid.clone() } else { kid.substitute_type(x, ty) }
+            };
+            if binder == x {
+                let children = kids.iter().enumerate().map(|(i, k)| outside(i, k)).collect();
+                return mapped.rebuild(None, children);
+            }
+            if ty.free_tyvars().contains(&binder) {
+                let mut avoid = ty.free_tyvars();
+                for kid in &kids {
+                    avoid.extend(type_names(*kid));
+                }
+                avoid.insert(binder.clone());
+                avoid.insert(x.to_string());
+                let fresh = fresh_name(&binder, &avoid);
+                let renamed = mapped.rename_type_binder(fresh.clone());
+                let children = kids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, k)| {
+                        if scope.contains(&i) {
+                            k.substitute_type(&binder, &A::tvar(fresh.clone())).substitute_type(x, ty)
+                        } else {
+                            k.substitute_type(x, ty)
+                        }
+                    })
+                    .collect();
+                return renamed.rebuild(None, children);
+            }
+        }
         let children = self.children().into_iter().map(|c| c.substitute_type(x, ty)).collect();
         mapped.rebuild(None, children)
     }
@@ -126,6 +170,9 @@ pub fn type_names<T: TypeSyntax<A>, A: PolyType>(term: &T) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     if let Some(Poly::TyAbs { param, .. }) = term.as_poly() {
         names.insert(param.clone());
+    }
+    if let Some((binder, _)) = term.type_binder() {
+        names.insert(binder.to_string());
     }
     for annotation in term.own_types() {
         names.extend(annotation.free_tyvars());

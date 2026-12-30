@@ -36,9 +36,25 @@ const EXAMPLES: &[Example] = &[
         title: "O limite de uma variável pode ser outra variável",
         source: "(ΛX. ΛY<:X. λy:Y. y) [Top] [Bool] true",
     },
+    Example { title: "Um pacote existencial", source: "{*Bool, true} as ∃X. X" },
+    Example {
+        title: "Abrindo um pacote: o tipo escondido é abstrato",
+        source: "let {X, x} = ({*Bool, λb:Bool. b} as ∃X. X->Bool) in x",
+    },
+    Example {
+        title: "Um TAD contador (∃X com as operações codificadas)",
+        source: "counter = {*Bool, ΛR. λk:Bool->(Bool->Bool)->(Bool->Bool)->R. k false (λb:Bool. if b then false else true) (λb:Bool. b)} as ∃X. ∀R. (X->(X->X)->(X->Bool)->R)->R ;; let {X, c} = counter in c [Bool] (λn:X. λinc:X->X. λget:X->Bool. get (inc n))",
+    },
+    Example {
+        title: "Existencial limitado: a testemunha respeita o limite",
+        source: "{*Bool, true} as ∃X<:Bool. X",
+    },
+    Example { title: "Testemunha fora do limite", source: "{*Bool->Bool, λb:Bool. b} as ∃X<:Bool. X" },
     Example { title: "Argumento de tipo fora do limite", source: "(ΛX<:Bool->Bool. λf:X. f) [Bool]" },
     Example { title: "Top não é subtipo de Bool", source: "(λx:Bool. x) ((λy:Top. y) true)" },
     Example { title: "Variável sem limite não tem `Bool`", source: "ΛX. λx:X. (λb:Bool. b) x" },
+    Example { title: "O tipo abstrato não escapa do unpack", source: "let {X, x} = ({*Bool, true} as ∃X. X) in x" },
+    Example { title: "O pacote não cumpre o seu tipo", source: "{*Bool, λb:Bool. b} as ∃X. X" },
 ];
 
 const SYNTAX: &[Syntax] = &[
@@ -54,17 +70,25 @@ const SYNTAX: &[Syntax] = &[
             r"t_1\ t_2",
             r"\Lambda X{<:}T.\, t",
             r"t\ [T]",
+            r"\{{*}T,\, t\}\ \mathsf{as}\ T",
+            r"\mathsf{let}\ \{X, x\} = t_1\ \mathsf{in}\ t_2",
         ],
     },
     Syntax {
         title: "valores",
         meta: "v",
-        productions: &[r"\mathsf{true}", r"\mathsf{false}", r"\lambda x{:}T.\, t", r"\Lambda X{<:}T.\, t"],
+        productions: &[
+            r"\mathsf{true}",
+            r"\mathsf{false}",
+            r"\lambda x{:}T.\, t",
+            r"\Lambda X{<:}T.\, t",
+            r"\{{*}T,\, v\}\ \mathsf{as}\ T",
+        ],
     },
     Syntax {
         title: "tipos",
         meta: "T",
-        productions: &[r"X", r"\mathsf{Bool}", r"\top", r"T_1 \to T_2", r"\forall X{<:}T_1.\, T_2"],
+        productions: &[r"X", r"\mathsf{Bool}", r"\top", r"T_1 \to T_2", r"\forall X{<:}T_1.\, T_2", r"\exists X{<:}T_1.\, T_2"],
     },
     Syntax {
         title: "contextos",
@@ -83,7 +107,7 @@ impl Language for FSub {
         AxisValue::new("subtyping", "kernel"),
     ];
     const DESCRIPTION: &'static str =
-        "F<: (TAPL ch. 26): System F with Top, subtyping and bounded quantification ΛX<:B. t and ∀X<:B. T (kernel rule); write <: for the bound";
+        "F<: (TAPL ch. 26): System F with Top, subtyping and bounded quantification ΛX<:B. t and ∀X<:B. T (kernel rule), with bounded existentials ∃X<:B. T; write <: for the bound";
     const SUPPORTS_DEFINITIONS: bool = true;
 
     type Term = Term;

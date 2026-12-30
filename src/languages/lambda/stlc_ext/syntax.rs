@@ -7,8 +7,16 @@
 //!     | <l = t> as T | case t of <l = x> => t | ...
 //!     | ref t | !t | t := t | raise t | try t catch t
 //!     | fold [T] t | unfold [T] t | fix t | letrec f : T = t in t
+//!     | nil [T] | cons [T] a b | isnil [T] a | head [T] a | tail [T] a
 //! T ::= Unit | Bool | Top | Bot | T -> T | T * T | {l: T, ...} | <l: T, ...> | ref T
 //!     | μX. T | X          (`mu X. T` também; `X` só dentro do `μX` que a liga)
+//!     | List T
+//!
+//! As operações de lista (`nil`, `cons`, `isnil`, `head`, `tail`) são palavras
+//! *contextuais*: só valem antes de `[`, então continuam livres como identificadores
+//! (`s.head` é um campo). Os operandos de `cons`, `isnil`, `head` e `tail` são termos
+//! "pós-fixos" (um átomo com `.1`, `.l`, `as T`): uma aplicação precisa de parênteses,
+//! `head [Bool] (f x)`.
 //! ```
 
 use std::cell::RefCell;
@@ -152,6 +160,8 @@ const TYPE_LEVELS: &[Level<ExtTokenType, TypeBinOp>] = &[
     Level { operators: &[(T::Star, TypeBinOp::Prod)], assoc: Assoc::Left },
 ];
 
+const LIST_OPERATIONS: [&str; 5] = ["nil", "cons", "isnil", "head", "tail"];
+
 type Stream<'a> = TokenStream<'a, ExtTokenType>;
 type Parsed<X> = Result<X, ParseError<ExtTokenType>>;
 
@@ -200,6 +210,14 @@ impl ExtParser {
             Some(T::RefKw) => {
                 stream.next();
                 Ok(Ty::Ref(Box::new(Self::parse_atomic_type(stream, bound)?)))
+            }
+            // `List T`, a menos que `List` seja uma variável de tipo ligada por um `μ`
+            Some(T::Ident)
+                if stream.peek().is_some_and(|t| t.lexeme == "List")
+                    && !bound.borrow().iter().any(|b| b == "List") =>
+            {
+                stream.next();
+                Ok(Ty::List(Box::new(Self::parse_atomic_type(stream, bound)?)))
             }
             Some(T::LBrace) => Ok(Ty::Record(Self::labelled_types(stream, T::LBrace, T::RBrace, bound)?)),
             Some(T::LAngle) => Ok(Ty::Variant(Self::labelled_types(stream, T::LAngle, T::RAngle, bound)?)),
@@ -341,6 +359,33 @@ impl ExtParser {
         )
     }
 
+    /// O próximo token é `nil`, `cons`, `isnil`, `head` ou `tail` seguido de `[`?
+    pub(super) fn at_list_operation(stream: &Stream<'_>) -> Option<&'static str> {
+        let word = stream.peek().filter(|t| t.kind == T::Ident)?;
+        if stream.peek_nth(1).map(|t| t.kind) != Some(T::LBracket) {
+            return None;
+        }
+        LIST_OPERATIONS.iter().copied().find(|name| *name == word.lexeme)
+    }
+
+    /// `op [T] operandos…`, com os operandos lidos por `operand`.
+    fn parse_list_operation(stream: &mut Stream<'_>, op: &'static str) -> Parsed<Term> {
+        stream.expect(T::Ident)?;
+        stream.expect(T::LBracket)?;
+        let elem = Self::parse_type_stream(stream)?;
+        stream.expect(T::RBracket)?;
+        Ok(match op {
+            "nil" => nil(elem),
+            "cons" => {
+                let head = Self::parse_postfix(stream)?;
+                cons(elem, head, Self::parse_postfix(stream)?)
+            }
+            "isnil" => isnil(elem, Self::parse_postfix(stream)?),
+            "head" => head(elem, Self::parse_postfix(stream)?),
+            _ => tail(elem, Self::parse_postfix(stream)?),
+        })
+    }
+
     fn parse_application(stream: &mut Stream<'_>) -> Parsed<Term> {
         let mut func = Self::parse_postfix(stream)?;
         while Self::starts_atom(stream) {
@@ -387,6 +432,10 @@ impl ExtParser {
             Some(T::FalseKw) => {
                 stream.next();
                 Ok(fls())
+            }
+            Some(T::Ident) if Self::at_list_operation(stream).is_some() => {
+                let op = Self::at_list_operation(stream).expect("checked above");
+                Self::parse_list_operation(stream, op)
             }
             Some(T::Ident) => Ok(var(&stream.advance()?.lexeme)),
             Some(T::LParen) => {

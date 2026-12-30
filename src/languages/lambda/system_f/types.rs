@@ -11,6 +11,7 @@ use std::fmt;
 use crate::backbone::syntax::binders::fresh_name;
 use crate::backbone::ToLatex;
 use crate::features::lambda::{Annotation, ArrowType};
+use crate::features::exist::ExistType;
 use crate::features::poly::PolyType;
 use crate::features::types::{BoolType, Subtyping};
 
@@ -26,6 +27,31 @@ pub enum Type {
     Arrow(Box<Type>, Box<Type>),
     /// `∀X<:B. T` (o limite `B` é `Top` em `∀X. T`)
     Forall(String, Box<Type>, Box<Type>),
+    /// `∃X<:B. T` (o limite `B` é `Top` em `∃X. T`)
+    Exists(String, Box<Type>, Box<Type>),
+}
+
+/// Os dois quantificadores de [`Type`] se comportam do mesmo modo diante das
+/// variáveis ligadas; o que os distingue é só o símbolo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantifier {
+    Forall,
+    Exists,
+}
+
+impl Quantifier {
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Forall => "∀",
+            Self::Exists => "∃",
+        }
+    }
+    fn latex(self) -> &'static str {
+        match self {
+            Self::Forall => r"\forall",
+            Self::Exists => r"\exists",
+        }
+    }
 }
 
 impl Type {
@@ -54,6 +80,32 @@ impl Type {
         Self::Forall(param.into(), Box::new(bound), Box::new(body))
     }
 
+    /// `∃X. T`
+    pub fn exists(param: impl Into<String>, body: Type) -> Self {
+        Self::Exists(param.into(), Box::new(Self::Top), Box::new(body))
+    }
+
+    /// `∃X<:B. T`
+    pub fn exists_bounded(param: impl Into<String>, bound: Type, body: Type) -> Self {
+        Self::Exists(param.into(), Box::new(bound), Box::new(body))
+    }
+
+    /// `(quantificador, X, limite, corpo)` de um `∀` ou `∃`.
+    pub fn quantified(&self) -> Option<(Quantifier, &str, &Type, &Type)> {
+        match self {
+            Self::Forall(x, bound, body) => Some((Quantifier::Forall, x, bound, body)),
+            Self::Exists(x, bound, body) => Some((Quantifier::Exists, x, bound, body)),
+            _ => None,
+        }
+    }
+
+    pub fn quantify(q: Quantifier, param: String, bound: Type, body: Type) -> Self {
+        match q {
+            Quantifier::Forall => Self::Forall(param, Box::new(bound), Box::new(body)),
+            Quantifier::Exists => Self::Exists(param, Box::new(bound), Box::new(body)),
+        }
+    }
+
     pub(super) fn all_names(&self, out: &mut BTreeSet<String>) {
         match self {
             Self::Bool | Self::Top => {}
@@ -64,7 +116,7 @@ impl Type {
                 a.all_names(out);
                 b.all_names(out);
             }
-            Self::Forall(x, bound, body) => {
+            Self::Forall(x, bound, body) | Self::Exists(x, bound, body) => {
                 out.insert(x.clone());
                 bound.all_names(out);
                 body.all_names(out);
@@ -81,11 +133,17 @@ impl fmt::Display for Type {
             Self::Var(x) => write!(f, "{x}"),
             // `->` associa à direita; um `∀` à esquerda se estenderia sobre a seta
             Self::Arrow(from, to) => match **from {
-                Type::Arrow(..) | Type::Forall(..) => write!(f, "({from})->{to}"),
+                Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) => write!(f, "({from})->{to}"),
                 _ => write!(f, "{from}->{to}"),
             },
-            Self::Forall(x, bound, body) if **bound == Type::Top => write!(f, "∀{x}. {body}"),
-            Self::Forall(x, bound, body) => write!(f, "∀{x}<:{bound}. {body}"),
+            Self::Forall(x, bound, body) | Self::Exists(x, bound, body) => {
+                let symbol = self.quantified().map_or("", |(q, ..)| q.symbol());
+                if **bound == Type::Top {
+                    write!(f, "{symbol}{x}. {body}")
+                } else {
+                    write!(f, "{symbol}{x}<:{bound}. {body}")
+                }
+            }
         }
     }
 }
@@ -97,14 +155,18 @@ impl ToLatex for Type {
             Type::Top => r"\top".to_string(),
             Type::Var(x) => x.clone(),
             Type::Arrow(from, to) => match **from {
-                Type::Arrow(..) | Type::Forall(..) => format!(r"({}) \to {}", from.to_latex(), to.to_latex()),
+                Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) => {
+                    format!(r"({}) \to {}", from.to_latex(), to.to_latex())
+                }
                 _ => format!(r"{} \to {}", from.to_latex(), to.to_latex()),
             },
-            Type::Forall(x, bound, body) if **bound == Type::Top => {
-                format!(r"\forall {x}.\, {}", body.to_latex())
-            }
-            Type::Forall(x, bound, body) => {
-                format!(r"\forall {x}{{<:}}{}.\, {}", bound.to_latex(), body.to_latex())
+            Type::Forall(x, bound, body) | Type::Exists(x, bound, body) => {
+                let symbol = self.quantified().map_or("", |(q, ..)| q.latex());
+                if **bound == Type::Top {
+                    format!(r"{symbol} {x}.\, {}", body.to_latex())
+                } else {
+                    format!(r"{symbol} {x}{{<:}}{}.\, {}", bound.to_latex(), body.to_latex())
+                }
             }
         }
     }
@@ -175,7 +237,7 @@ impl PolyType for Type {
                 free.extend(b.free_tyvars());
                 free
             }
-            Type::Forall(x, bound, body) => {
+            Type::Forall(x, bound, body) | Type::Exists(x, bound, body) => {
                 let mut free = body.free_tyvars();
                 free.remove(x);
                 free.extend(bound.free_tyvars());
@@ -191,22 +253,23 @@ impl PolyType for Type {
             Type::Var(y) => Type::Var(y.clone()),
             Type::Arrow(a, b) => Type::arrow(a.substitute_ty(x, with), b.substitute_ty(x, with)),
             // `∀x` faz sombra ao corpo, mas não ao limite
-            Type::Forall(y, bound, body) if y == x => {
-                Type::Forall(y.clone(), Box::new(bound.substitute_ty(x, with)), body.clone())
-            }
-            Type::Forall(y, bound, body) if with.free_tyvars().contains(y) => {
-                // `∀y` capturaria um `y` livre em `with`: renomeia
-                let mut avoid = with.free_tyvars();
-                body.all_names(&mut avoid);
-                bound.all_names(&mut avoid);
-                avoid.insert(y.clone());
-                avoid.insert(x.to_string());
-                let fresh = fresh_name(y, &avoid);
-                let renamed = body.substitute_ty(y, &Type::Var(fresh.clone()));
-                Type::forall_bounded(fresh, bound.substitute_ty(x, with), renamed.substitute_ty(x, with))
-            }
-            Type::Forall(y, bound, body) => {
-                Type::forall_bounded(y.clone(), bound.substitute_ty(x, with), body.substitute_ty(x, with))
+            Type::Forall(y, bound, body) | Type::Exists(y, bound, body) => {
+                let q = self.quantified().map_or(Quantifier::Forall, |(q, ..)| q);
+                if y == x {
+                    return Type::quantify(q, y.clone(), bound.substitute_ty(x, with), (**body).clone());
+                }
+                if with.free_tyvars().contains(y) {
+                    // o quantificador capturaria um `y` livre em `with`: renomeia
+                    let mut avoid = with.free_tyvars();
+                    body.all_names(&mut avoid);
+                    bound.all_names(&mut avoid);
+                    avoid.insert(y.clone());
+                    avoid.insert(x.to_string());
+                    let fresh = fresh_name(y, &avoid);
+                    let renamed = body.substitute_ty(y, &Type::Var(fresh.clone()));
+                    return Type::quantify(q, fresh, bound.substitute_ty(x, with), renamed.substitute_ty(x, with));
+                }
+                Type::quantify(q, y.clone(), bound.substitute_ty(x, with), body.substitute_ty(x, with))
             }
         }
     }
@@ -228,7 +291,8 @@ impl PolyType for Type {
                 (Type::Arrow(a1, a2), Type::Arrow(b1, b2)) => {
                     go(a1, b1, left, right) && go(a2, b2, left, right)
                 }
-                (Type::Forall(x, ba, a), Type::Forall(y, bb, b)) => {
+                (Type::Forall(x, ba, a), Type::Forall(y, bb, b))
+                | (Type::Exists(x, ba, a), Type::Exists(y, bb, b)) => {
                     // o limite está fora do alcance do `∀`
                     if !go(ba, bb, left, right) {
                         return false;
@@ -244,6 +308,18 @@ impl PolyType for Type {
             }
         }
         go(self, other, &mut Vec::new(), &mut Vec::new())
+    }
+}
+
+impl ExistType for Type {
+    fn exists(param: String, bound: Self, body: Self) -> Self {
+        Type::Exists(param, Box::new(bound), Box::new(body))
+    }
+    fn as_exists(&self) -> Option<(&str, &Self, &Self)> {
+        match self {
+            Type::Exists(x, bound, body) => Some((x, bound, body)),
+            _ => None,
+        }
     }
 }
 
@@ -308,5 +384,24 @@ mod tests {
     fn free_variables_skip_the_bound_ones() {
         let t = Type::forall("X", Type::arrow(x(), Type::named("Z")));
         assert_eq!(t.free_tyvars(), BTreeSet::from(["Z".to_string()]));
+    }
+
+    #[test]
+    fn existential_types_print_and_compare_like_quantifiers() {
+        let e = Type::exists("X", Type::arrow(Type::named("X"), Type::Bool));
+        assert_eq!(e.to_string(), "∃X. X->Bool");
+        assert_eq!(Type::arrow(e.clone(), Type::Bool).to_string(), "(∃X. X->Bool)->Bool");
+        assert!(e.alpha_eq(&Type::exists("Y", Type::arrow(Type::named("Y"), Type::Bool))));
+        // um `∃` não é um `∀`
+        assert!(!e.alpha_eq(&Type::forall("X", Type::arrow(Type::named("X"), Type::Bool))));
+        assert_eq!(Type::exists_bounded("X", Type::Bool, x()).to_string(), "∃X<:Bool. X");
+    }
+
+    #[test]
+    fn existential_substitution_avoids_capture() {
+        let t = Type::exists("Y", Type::arrow(x(), Type::named("Y")));
+        assert_eq!(t.substitute_ty("X", &Type::named("Y")).to_string(), "∃Y1. Y->Y1");
+        // a variável ligada faz sombra
+        assert_eq!(Type::exists("X", x()).substitute_ty("X", &Type::Bool).to_string(), "∃X. X");
     }
 }

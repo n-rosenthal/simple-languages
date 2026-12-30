@@ -1,6 +1,9 @@
 //! Termos de System F (TAPL, cap. 23): `Bools` + `Lambda` anotado + `Poly`.
 //!
-//! `t ::= x | λx:T. t | t t | true | false | if t then t else t | ΛX<:T. t | t [T]`
+//! `t ::= x | λx:T. t | t t | true | false | if t then t else t | ΛX<:T. t | t [T]
+//!      | {*T, t} as T | let {X, x} = t in t`
+//!
+//! (os dois últimos são os existenciais do cap. 24, ver [`crate::features::exist`])
 //!
 //! (`ΛX. t` é `ΛX<:Top. t`; os limites só são aceitos pela tipagem de F<:.)
 
@@ -17,6 +20,10 @@ use crate::features::bools::{
 use crate::features::lambda::{
     as_var_lambda, binder_lambda, children_lambda, fmt_lambda, latex_lambda, outline_lambda,
     rebuild_lambda, same_node_lambda, HasLambda, Lambda,
+};
+use crate::features::exist::{
+    binder_exist, children_exist, fmt_exist, latex_exist, map_own_types_exist, outline_exist, own_types_exist,
+    rebuild_exist, rename_type_binder_exist, same_node_exist, type_binder_exist, Exist, HasExist,
 };
 use crate::features::poly::{
     children_poly, fmt_poly, latex_poly, map_own_types_poly, outline_poly, own_types_poly,
@@ -37,6 +44,7 @@ pub enum Term {
     Bool(Bools<Term>),
     Lam(Lambda<Term, Type>),
     Poly(Poly<Term, Type>),
+    Exist(Exist<Term, Type>),
 }
 
 impl HasBools for Term {
@@ -75,26 +83,41 @@ impl HasPoly<Type> for Term {
     }
 }
 
+impl HasExist<Type> for Term {
+    fn from_exist(node: Exist<Self, Type>) -> Self {
+        Self::Exist(node)
+    }
+    fn as_exist(&self) -> Option<&Exist<Self, Type>> {
+        match self {
+            Self::Exist(node) => Some(node),
+            _ => None,
+        }
+    }
+}
+
 impl FamilyTerm for Term {
-    /// Valores: `true`, `false`, `λx:T. t` e `ΛX. t`.
+    /// Valores: `true`, `false`, `λx:T. t`, `ΛX. t` e um pacote de valor.
     fn is_value(&self) -> bool {
         matches!(
             self,
             Term::Bool(Bools::True | Bools::False)
                 | Term::Lam(Lambda::Abs { .. })
                 | Term::Poly(Poly::TyAbs { .. })
-        )
+        ) || matches!(self, Term::Exist(Exist::Pack { body, .. }) if body.is_value())
     }
 
     fn is_atom(&self) -> bool {
         matches!(self, Term::Lam(Lambda::Var(_)) | Term::Bool(Bools::True | Bools::False))
     }
 
-    /// `λ`, `Λ` e `if` se estendem o mais à direita possível.
+    /// `λ`, `Λ`, `if`, `let` e `as T` se estendem o mais à direita possível.
     fn is_open(&self) -> bool {
         matches!(
             self,
-            Term::Lam(Lambda::Abs { .. }) | Term::Bool(Bools::If(..)) | Term::Poly(Poly::TyAbs { .. })
+            Term::Lam(Lambda::Abs { .. })
+                | Term::Bool(Bools::If(..))
+                | Term::Poly(Poly::TyAbs { .. })
+                | Term::Exist(_)
         )
     }
 }
@@ -135,6 +158,21 @@ impl Term {
         Self::Poly(Poly::TyApp { func: Box::new(func), arg })
     }
 
+    /// `{*S, t} as T`
+    pub fn pack(witness: Type, body: Term, ann: Type) -> Self {
+        Self::Exist(Exist::Pack { witness, body: Box::new(body), ann })
+    }
+
+    /// `let {X, x} = t1 in t2`
+    pub fn unpack(ty_param: impl Into<String>, param: impl Into<String>, scrutinee: Term, body: Term) -> Self {
+        Self::Exist(Exist::Unpack {
+            ty_param: ty_param.into(),
+            param: param.into(),
+            scrutinee: Box::new(scrutinee),
+            body: Box::new(body),
+        })
+    }
+
     pub fn is_value(&self) -> bool {
         FamilyTerm::is_value(self)
     }
@@ -162,6 +200,7 @@ impl Term {
             Term::Bool(node) => outline_bools(node, &|t: &Term| t.outline()),
             Term::Lam(node) => outline_lambda(node, &|t: &Term| t.outline()),
             Term::Poly(node) => outline_poly(node, &|t: &Term| t.outline()),
+            Term::Exist(node) => outline_exist(node, &|t: &Term| t.outline()),
         }
     }
 }
@@ -183,6 +222,7 @@ impl Syntax for Term {
             Term::Bool(node) => children_bools(node),
             Term::Lam(node) => children_lambda(node),
             Term::Poly(node) => children_poly(node),
+            Term::Exist(node) => children_exist(node),
         }
     }
 
@@ -191,6 +231,7 @@ impl Syntax for Term {
     fn binder(&self) -> Option<Binder<'_>> {
         match self {
             Term::Lam(node) => binder_lambda(node),
+            Term::Exist(node) => binder_exist(node),
             _ => None,
         }
     }
@@ -200,6 +241,7 @@ impl Syntax for Term {
             Term::Bool(node) => rebuild_bools(node, children),
             Term::Lam(node) => rebuild_lambda(node, binder, children),
             Term::Poly(node) => rebuild_poly(node, children),
+            Term::Exist(node) => rebuild_exist(node, binder, children),
         }
     }
 
@@ -208,6 +250,7 @@ impl Syntax for Term {
             (Term::Bool(a), Term::Bool(b)) => same_node_bools(a, b),
             (Term::Lam(a), Term::Lam(b)) => same_node_lambda(a, b),
             (Term::Poly(a), Term::Poly(b)) => same_node_poly(a, b),
+            (Term::Exist(a), Term::Exist(b)) => same_node_exist(a, b),
             _ => false,
         }
     }
@@ -218,7 +261,23 @@ impl TypeSyntax<Type> for Term {
         match self {
             Term::Lam(Lambda::Abs { ann, .. }) => vec![ann],
             Term::Poly(node) => own_types_poly(node),
+            Term::Exist(node) => own_types_exist(node),
             _ => vec![],
+        }
+    }
+
+    /// `let {X, x} = t1 in t2` liga `X` em `t2`.
+    fn type_binder(&self) -> Option<(&str, &'static [usize])> {
+        match self {
+            Term::Exist(node) => type_binder_exist(node),
+            _ => None,
+        }
+    }
+
+    fn rename_type_binder(&self, name: String) -> Term {
+        match self {
+            Term::Exist(node) => rename_type_binder_exist(node, name),
+            other => other.clone(),
         }
     }
 
@@ -228,6 +287,7 @@ impl TypeSyntax<Type> for Term {
                 Term::Lam(Lambda::Abs { param: param.clone(), ann: f(ann), body: body.clone() })
             }
             Term::Poly(node) => map_own_types_poly(node, f),
+            Term::Exist(node) => map_own_types_exist(node, f),
             other => other.clone(),
         }
     }
@@ -245,6 +305,7 @@ impl fmt::Display for Term {
             Term::Bool(node) => fmt_bools(node, f),
             Term::Lam(node) => fmt_lambda(node, f),
             Term::Poly(node) => fmt_poly(node, f),
+            Term::Exist(node) => fmt_exist(node, f),
         }
     }
 }
@@ -255,6 +316,7 @@ impl ToLatex for Term {
             Term::Bool(node) => latex_bools(node),
             Term::Lam(node) => latex_lambda(node),
             Term::Poly(node) => latex_poly(node),
+            Term::Exist(node) => latex_exist(node),
         }
     }
 }

@@ -11,15 +11,16 @@
 //! atype       ::= IDENT | "(" type ")"
 //! ```
 
-use crate::backbone::syntax::frontend::{delimited, left_chain, parse_binary, parse_complete, Level};
+use crate::backbone::syntax::frontend::{delimited, parse_binary, parse_complete, Level};
 use crate::backbone::Parser;
 
 use super::terms::Term;
 use super::token::{StlcToken, StlcTokenType};
 use super::types::Type;
+use crate::languages::lambda::typed_syntax::{self as syntax, Grammar, LamToken};
 
-pub type TokenStream<'a> = crate::backbone::syntax::frontend::TokenStream<'a, StlcTokenType>;
-pub type ParseError = crate::backbone::syntax::frontend::ParseError<StlcTokenType>;
+pub type TokenStream<'a> = syntax::TokenStream<'a>;
+pub type ParseError = syntax::ParseError;
 
 use StlcTokenType as T;
 
@@ -34,52 +35,42 @@ const TYPE_LEVELS: &[Level<StlcTokenType, ()>] = &[Level::right(&[(T::Arrow, ())
 // Parser
 // =============================================================================
 
+/// A gramática dos termos é a compartilhada ([`syntax`]); aqui só o que ela constrói.
+pub(super) struct Build;
+
+impl Grammar for Build {
+    type Out = Term;
+    type Ty = Type;
+    const STARTS: &'static [StlcTokenType] = APPLICATION_STARTS;
+
+    fn parse_type(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
+        StlcParser::parse_type(stream)
+    }
+    fn variable(token: LamToken) -> Term {
+        Term::variable(token.lexeme)
+    }
+    fn boolean(token: LamToken) -> Term {
+        Term::boolean(token.kind == T::True)
+    }
+    fn if_then_else(_: usize, condition: Term, then_branch: Term, else_branch: Term) -> Term {
+        Term::if_then_else(condition, then_branch, else_branch)
+    }
+    fn lambda(_: usize, param: LamToken, ty: Type, body: Term) -> Term {
+        Term::lambda(param.lexeme, ty, body)
+    }
+    fn apply(func: Term, arg: Term) -> Term {
+        Term::app(func, arg)
+    }
+    fn group(_: usize, inner: Term, _: usize) -> Term {
+        inner
+    }
+}
+
 pub struct StlcParser;
 
 impl StlcParser {
     pub fn new() -> Self {
         Self
-    }
-
-    /// term ::= atom atom*
-    fn parse_term(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        left_chain(stream, APPLICATION_STARTS, &Self::parse_atom, &Term::app)
-    }
-
-    /// atom ::= IDENT | "true" | "false" | "(" term ")" | abstraction | conditional
-    fn parse_atom(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        match stream.peek_kind() {
-            Some(T::Lambda) => Self::parse_abstraction(stream),
-            Some(T::If) => Self::parse_conditional(stream),
-            Some(T::LParen) => delimited(stream, T::LParen, T::RParen, Self::parse_term),
-            Some(T::True | T::False) => Ok(Term::boolean(stream.advance()?.kind == T::True)),
-            Some(T::Identifier) => Ok(Term::variable(stream.advance()?.lexeme)),
-            _ => Err(stream.unexpected()),
-        }
-    }
-
-    /// conditional ::= "if" term "then" term "else" term
-    fn parse_conditional(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        stream.expect(StlcTokenType::If)?;
-        let condition = Self::parse_term(stream)?;
-        stream.expect(StlcTokenType::Then)?;
-        let then_branch = Self::parse_term(stream)?;
-        stream.expect(StlcTokenType::Else)?;
-        let else_branch = Self::parse_term(stream)?;
-
-        Ok(Term::if_then_else(condition, then_branch, else_branch))
-    }
-
-    /// abstraction ::= "λ" IDENT ":" type "." term
-    fn parse_abstraction(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        stream.expect(StlcTokenType::Lambda)?;
-        let param = stream.expect(StlcTokenType::Identifier)?;
-        stream.expect(StlcTokenType::Colon)?;
-        let ty = Self::parse_type(stream)?;
-        stream.expect(StlcTokenType::Dot)?;
-        let body = Self::parse_term(stream)?;
-
-        Ok(Term::lambda(param.lexeme, ty, body))
     }
 
     /// type ::= atype ("->" type)?
@@ -99,7 +90,7 @@ impl StlcParser {
     }
 
     pub fn parse_tokens(&self, tokens: &[StlcToken]) -> Result<Term, ParseError> {
-        parse_complete(tokens, Self::parse_term)
+        parse_complete(tokens, syntax::term::<Build>)
     }
 }
 

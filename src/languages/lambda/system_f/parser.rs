@@ -2,11 +2,13 @@
 //!
 //! ```text
 //! term        ::= atom ( atom | "[" type "]" )*        (esquerda: `f [T] x` é `(f [T]) x`)
-//! atom        ::= IDENT | "true" | "false" | "(" term ")" | abstraction | tyabs | conditional
+//! atom        ::= IDENT | "true" | "false" | "(" term ")" | abstraction | tyabs | conditional | pack | unpack
 //! abstraction ::= "λ" IDENT ":" type "." term
 //! tyabs       ::= "Λ" IDENT ("<:" type)? "." term                    (o corpo vai o mais à direita possível)
 //! conditional ::= "if" term "then" term "else" term
-//! type        ::= "∀" IDENT ("<:" type)? "." type | atype ("->" type)?
+//! pack        ::= "{" "*" type "," term "}" "as" type            (o tipo vai o mais à direita possível)
+//! unpack      ::= "let" "{" IDENT "," IDENT "}" "=" term "in" term
+//! type        ::= ("∀" | "∃") IDENT ("<:" type)? "." type | atype ("->" type)?
 //! atype       ::= IDENT | "(" type ")"
 //! ```
 //!
@@ -18,72 +20,103 @@ use crate::backbone::Parser;
 use super::terms::Term;
 use super::token::{SfToken, SfTokenType};
 use super::types::Type;
+use crate::languages::lambda::typed_syntax::{self as syntax, Grammar, LamToken};
 
-pub type TokenStream<'a> = crate::backbone::syntax::frontend::TokenStream<'a, SfTokenType>;
-pub type ParseError = crate::backbone::syntax::frontend::ParseError<SfTokenType>;
+pub type TokenStream<'a> = syntax::TokenStream<'a>;
+pub type ParseError = syntax::ParseError;
 
 use SfTokenType as T;
 
 /// Os tokens que começam um átomo, e portanto continuam uma aplicação.
 pub(super) const APPLICATION_STARTS: &[SfTokenType] =
-    &[T::Identifier, T::LParen, T::Lambda, T::BigLambda, T::True, T::False, T::If];
+    &[
+    T::Identifier,
+    T::LParen,
+    T::Lambda,
+    T::BigLambda,
+    T::True,
+    T::False,
+    T::If,
+    T::LBrace,
+    T::Let,
+];
+
+/// A gramática dos termos é a compartilhada ([`syntax`]); aqui o que ela constrói,
+/// mais `ΛX. t` e `t [T]`.
+pub(super) struct Build;
+
+impl Grammar for Build {
+    type Out = Term;
+    type Ty = Type;
+    const STARTS: &'static [SfTokenType] = APPLICATION_STARTS;
+
+    fn parse_type(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
+        SfParser::parse_type(stream)
+    }
+    fn variable(token: LamToken) -> Term {
+        Term::variable(token.lexeme)
+    }
+    fn boolean(token: LamToken) -> Term {
+        Term::boolean(token.kind == T::True)
+    }
+    fn if_then_else(_: usize, condition: Term, then_branch: Term, else_branch: Term) -> Term {
+        Term::if_then_else(condition, then_branch, else_branch)
+    }
+    fn lambda(_: usize, param: LamToken, ty: Type, body: Term) -> Term {
+        Term::lambda(param.lexeme, ty, body)
+    }
+    fn apply(func: Term, arg: Term) -> Term {
+        Term::app(func, arg)
+    }
+    fn group(_: usize, inner: Term, _: usize) -> Term {
+        inner
+    }
+
+    fn at_extra_atom(stream: &mut TokenStream<'_>) -> bool {
+        stream.at_any(&[T::BigLambda, T::LBrace, T::Let])
+    }
+    fn extra_atom(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
+        match stream.peek_kind() {
+            Some(T::LBrace) => {
+                let (witness, body) = SfParser::parse_package(stream, syntax::term::<Self>)?;
+                stream.expect(T::As)?;
+                let ann = SfParser::parse_type(stream)?;
+                return Ok(Term::pack(witness, body, ann));
+            }
+            Some(T::Let) => {
+                let (ty_param, param) = SfParser::parse_unpack_head(stream)?;
+                let scrutinee = syntax::term::<Self>(stream)?;
+                stream.expect(T::In)?;
+                let body = syntax::term::<Self>(stream)?;
+                return Ok(Term::unpack(ty_param, param, scrutinee, body));
+            }
+            _ => {}
+        }
+        stream.expect(T::BigLambda)?;
+        let param = stream.expect(T::Identifier)?;
+        let bound = SfParser::parse_bound(stream)?;
+        stream.expect(T::Dot)?;
+        let body = syntax::term::<Self>(stream)?;
+        Ok(match bound {
+            Some(bound) => Term::ty_abs_bounded(param.lexeme, bound, body),
+            None => Term::ty_abs(param.lexeme, body),
+        })
+    }
+
+    fn at_postfix(stream: &mut TokenStream<'_>) -> bool {
+        stream.peek_kind() == Some(T::LBracket)
+    }
+    fn postfix(stream: &mut TokenStream<'_>, lhs: Term) -> Result<Term, ParseError> {
+        stream.expect(T::LBracket)?;
+        let arg = SfParser::parse_type(stream)?;
+        stream.expect(T::RBracket)?;
+        Ok(Term::ty_app(lhs, arg))
+    }
+}
 
 pub struct SfParser;
 
 impl SfParser {
-    fn parse_term(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        let mut lhs = Self::parse_atom(stream)?;
-        loop {
-            if stream.peek_kind() == Some(T::LBracket) {
-                stream.advance()?;
-                let arg = Self::parse_type(stream)?;
-                stream.expect(T::RBracket)?;
-                lhs = Term::ty_app(lhs, arg);
-            } else if stream.at_any(APPLICATION_STARTS) {
-                lhs = Term::app(lhs, Self::parse_atom(stream)?);
-            } else {
-                return Ok(lhs);
-            }
-        }
-    }
-
-    fn parse_atom(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
-        match stream.peek_kind() {
-            Some(T::Lambda) => {
-                stream.advance()?;
-                let param = stream.expect(T::Identifier)?;
-                stream.expect(T::Colon)?;
-                let ty = Self::parse_type(stream)?;
-                stream.expect(T::Dot)?;
-                Ok(Term::lambda(param.lexeme, ty, Self::parse_term(stream)?))
-            }
-            Some(T::BigLambda) => {
-                stream.advance()?;
-                let param = stream.expect(T::Identifier)?;
-                let bound = Self::parse_bound(stream)?;
-                stream.expect(T::Dot)?;
-                let body = Self::parse_term(stream)?;
-                Ok(match bound {
-                    Some(bound) => Term::ty_abs_bounded(param.lexeme, bound, body),
-                    None => Term::ty_abs(param.lexeme, body),
-                })
-            }
-            Some(T::If) => {
-                stream.advance()?;
-                let condition = Self::parse_term(stream)?;
-                stream.expect(T::Then)?;
-                let then_branch = Self::parse_term(stream)?;
-                stream.expect(T::Else)?;
-                let else_branch = Self::parse_term(stream)?;
-                Ok(Term::if_then_else(condition, then_branch, else_branch))
-            }
-            Some(T::LParen) => delimited(stream, T::LParen, T::RParen, Self::parse_term),
-            Some(T::True | T::False) => Ok(Term::boolean(stream.advance()?.kind == T::True)),
-            Some(T::Identifier) => Ok(Term::variable(stream.advance()?.lexeme)),
-            _ => Err(stream.unexpected()),
-        }
-    }
-
     /// ("<:" type)?
     pub(super) fn parse_bound(stream: &mut TokenStream<'_>) -> Result<Option<Type>, ParseError> {
         if stream.peek_kind() == Some(T::Subtype) {
@@ -93,14 +126,45 @@ impl SfParser {
         Ok(None)
     }
 
-    /// type ::= "∀" IDENT ("<:" type)? "." type | atype ("->" type)?
+    /// "{" "*" type "," term "}"  (a testemunha e o valor de um pacote)
+    pub(super) fn parse_package<R>(
+        stream: &mut TokenStream<'_>,
+        term: fn(&mut TokenStream<'_>) -> Result<R, ParseError>,
+    ) -> Result<(Type, R), ParseError> {
+        stream.expect(T::LBrace)?;
+        stream.expect(T::Star)?;
+        let witness = Self::parse_type(stream)?;
+        stream.expect(T::Comma)?;
+        let body = term(stream)?;
+        stream.expect(T::RBrace)?;
+        Ok((witness, body))
+    }
+
+    /// "let" "{" IDENT "," IDENT "}" "="
+    pub(super) fn parse_unpack_head(stream: &mut TokenStream<'_>) -> Result<(String, String), ParseError> {
+        stream.expect(T::Let)?;
+        stream.expect(T::LBrace)?;
+        let ty_param = stream.expect(T::Identifier)?;
+        stream.expect(T::Comma)?;
+        let param = stream.expect(T::Identifier)?;
+        stream.expect(T::RBrace)?;
+        stream.expect(T::Equals)?;
+        Ok((ty_param.lexeme, param.lexeme))
+    }
+
+    /// type ::= ("∀" | "∃") IDENT ("<:" type)? "." type | atype ("->" type)?
     pub(super) fn parse_type(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
-        if stream.peek_kind() == Some(T::Forall) {
+        if let Some(quantifier @ (T::Forall | T::Exists)) = stream.peek_kind() {
             stream.advance()?;
             let param = stream.expect(T::Identifier)?;
             let bound = Self::parse_bound(stream)?.unwrap_or(Type::Top);
             stream.expect(T::Dot)?;
-            return Ok(Type::forall_bounded(param.lexeme, bound, Self::parse_type(stream)?));
+            let body = Self::parse_type(stream)?;
+            return Ok(if quantifier == T::Forall {
+                Type::forall_bounded(param.lexeme, bound, body)
+            } else {
+                Type::exists_bounded(param.lexeme, bound, body)
+            });
         }
         let from = Self::parse_atomic_type(stream)?;
         if stream.peek_kind() == Some(T::Arrow) {
@@ -125,7 +189,7 @@ impl Parser for SfParser {
     type Error = ParseError;
 
     fn parse(input: &[SfToken]) -> Result<Term, ParseError> {
-        parse_complete(input, Self::parse_term)
+        parse_complete(input, syntax::term::<Build>)
     }
 }
 
@@ -222,7 +286,62 @@ mod tests {
     }
 
     #[test]
+    fn packages_and_unpacking() {
+        let ex = Type::exists("X", Type::named("X"));
+        assert_eq!(
+            parse_str("{*Bool, true} as ∃X. X").unwrap(),
+            Term::pack(Type::Bool, Term::boolean(true), ex.clone())
+        );
+        assert_eq!(
+            parse_str("let {X, x} = p in x").unwrap(),
+            Term::unpack("X", "x", var("p"), var("x"))
+        );
+        // o tipo do pacote e o corpo do `let` vão o mais à direita possível
+        assert_eq!(
+            parse_str("λp:∃X. X. let {X, x} = p in λy:Bool. y").unwrap(),
+            Term::lambda(
+                "p",
+                ex,
+                Term::unpack("X", "x", var("p"), Term::lambda("y", Type::Bool, var("y")))
+            )
+        );
+        // um pacote aplicado ou instanciado precisa de parênteses
+        assert_eq!(
+            parse_str("({*Bool, f} as ∃X. X->X) [Bool]").unwrap(),
+            Term::ty_app(
+                Term::pack(
+                    Type::Bool,
+                    var("f"),
+                    Type::exists("X", Type::arrow(Type::named("X"), Type::named("X")))
+                ),
+                Type::Bool
+            )
+        );
+    }
+
+    #[test]
+    fn existential_types_nest_and_bound() {
+        assert_eq!(
+            parse_str("λx:∃X<:Bool. X->Bool. x").unwrap(),
+            Term::lambda(
+                "x",
+                Type::exists_bounded("X", Type::Bool, Type::arrow(Type::named("X"), Type::Bool)),
+                var("x")
+            )
+        );
+        assert_eq!(parse_str("λx:∃X<:Top. X. x").unwrap(), parse_str("λx:∃X. X. x").unwrap());
+        assert_eq!(parse_str("λx:exists X. X. x").unwrap(), parse_str("λx:∃X. X. x").unwrap());
+    }
+
+    #[test]
     fn errors() {
+        assert!(parse_str("{Bool, true} as ∃X. X").is_err());
+        assert!(parse_str("{*Bool true} as ∃X. X").is_err());
+        assert!(parse_str("{*Bool, true}").is_err());
+        assert!(parse_str("let {X} = p in x").is_err());
+        assert!(parse_str("let {X, x} p in x").is_err());
+        assert!(parse_str("let {X, x} = p x").is_err());
+        assert!(parse_str("λx:∃. x").is_err());
         assert!(parse_str("ΛX<:. x").is_err());
         assert!(parse_str("λx:∀X<:Bool X. x").is_err());
         assert!(parse_str("f [").is_err());

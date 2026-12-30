@@ -1,30 +1,5 @@
-//! Tokens de `system-f`.
+//! Tokens de `system-f` e `f-sub`: os compartilhados de
+//! [`typed_syntax`](crate::languages::lambda::typed_syntax), com `Λ`, `∀`, `<:`,
+//! `[` e `]` além dos de `stlc`.
 
-use crate::backbone::syntax::frontend::Token;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SfTokenType {
-    /// `λ` ou `\`
-    Lambda,
-    /// `Λ` ou `/\`
-    BigLambda,
-    /// `∀` ou `forall`
-    Forall,
-    Dot,
-    Colon,
-    /// `<:`
-    Subtype,
-    Arrow,
-    LParen,
-    RParen,
-    LBracket,
-    RBracket,
-    Identifier,
-    True,
-    False,
-    If,
-    Then,
-    Else,
-}
-
-pub type SfToken = Token<SfTokenType>;
+pub use crate::languages::lambda::typed_syntax::{LamToken as SfToken, LamTokenType as SfTokenType};

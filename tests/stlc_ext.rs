@@ -566,6 +566,22 @@ mod recursive {
     }
 
     #[test]
+    fn a_recursive_type_is_a_subtype_of_a_wider_one() {
+        // regra de Amber: μN. <zero, succ:N> <: μM. <zero, succ:M, neg>
+        let wide = "μM. <zero: Unit, succ: M, neg: Unit>";
+        let wide_body = "<zero: Unit, succ: μM. <zero: Unit, succ: M, neg: Unit>, neg: Unit>";
+        let source = format!("(λn:{wide}. unfold [{wide}] n) ({})", zero());
+        let (ty, _) = run_source(&source, 16).unwrap();
+        assert_eq!(ty.to_string(), format!("<neg:Unit, succ:μM. <neg:Unit, succ:M, zero:Unit>, zero:Unit>"));
+        // …e não o contrário
+        let wider_value = format!("fold [{wide}] <neg = unit> as {wide_body}");
+        let e = run_source(&format!("(λn:{NAT}. unfold [{NAT}] n) ({wider_value})"), 16).unwrap_err();
+        assert!(e.contains("argument has type"), "{e}");
+        // e o `fold` aceita o corpo de um μ mais estreito onde cabe um mais largo
+        assert!(run_source(&format!("fold [{wide}] <succ = {}> as {wide_body}", zero()), 16).is_ok());
+    }
+
+    #[test]
     fn a_type_variable_must_be_bound_by_an_enclosing_mu() {
         assert!(parse_ext_source("λx:N. x").is_err());
         assert!(parse_ext_source("fold [Boool] unit").is_err());
@@ -759,5 +775,127 @@ mod fix {
         }
         let json = simple_languages::registry::report("stlc-ext", "letrec f : Bool -> Bool = λx:Bool. x in f true").unwrap();
         assert!(json.contains("E-FixBeta") && json.contains("T-Fix"), "{json}");
+    }
+}
+
+mod lists {
+    use simple_languages::languages::lambda::stlc_ext::{parse_ext_source, run_source, Outcome};
+
+    const ALL: &str = "letrec all : List Bool -> Bool = λl:List Bool. \
+        if isnil [Bool] l then true else if head [Bool] l then all (tail [Bool] l) else false in ";
+    const MAP: &str = "letrec map : (Bool -> Bool) -> List Bool -> List Bool = λf:Bool -> Bool. λl:List Bool. \
+        if isnil [Bool] l then nil [Bool] else cons [Bool] (f (head [Bool] l)) (map f (tail [Bool] l)) in ";
+
+    fn run(source: &str) -> (String, Outcome) {
+        let (ty, outcome) = run_source(source, 4096).unwrap_or_else(|e| panic!("`{source}`: {e}"));
+        (ty.to_string(), outcome)
+    }
+
+    fn value(source: &str) -> String {
+        match run(source).1 {
+            Outcome::Value(v) => v.to_string(),
+            other => panic!("`{source}` terminou em {other}"),
+        }
+    }
+
+    #[test]
+    fn a_recursive_function_over_a_list() {
+        assert_eq!(value(&format!("{ALL}all (cons [Bool] true (cons [Bool] true nil [Bool]))")), "true");
+        assert_eq!(value(&format!("{ALL}all (cons [Bool] true (cons [Bool] false nil [Bool]))")), "false");
+        assert_eq!(value(&format!("{ALL}all nil [Bool]")), "true");
+    }
+
+    #[test]
+    fn map_builds_a_new_list() {
+        let source = format!(
+            "{MAP}map (λb:Bool. if b then false else true) (cons [Bool] true (cons [Bool] false nil [Bool]))"
+        );
+        let (ty, outcome) = run(&source);
+        assert_eq!(ty, "List Bool");
+        assert_eq!(outcome.to_string(), "cons [Bool] false (cons [Bool] true nil [Bool])");
+    }
+
+    #[test]
+    fn the_basic_operations() {
+        assert_eq!(value("isnil [Bool] nil [Bool]"), "true");
+        assert_eq!(value("isnil [Bool] (cons [Bool] true nil [Bool])"), "false");
+        assert_eq!(value("head [Bool] (cons [Bool] false nil [Bool])"), "false");
+        assert_eq!(value("tail [Bool] (cons [Bool] false nil [Bool])"), "nil [Bool]");
+        // a cabeça e a cauda são avaliadas, da esquerda para a direita
+        assert_eq!(value("head [Bool] (cons [Bool] (if true then false else true) nil [Bool])"), "false");
+    }
+
+    #[test]
+    fn types() {
+        assert_eq!(run("nil [Bool]").0, "List Bool");
+        assert_eq!(run("cons [Bool] true nil [Bool]").0, "List Bool");
+        assert_eq!(run("head [Bool -> Bool] (cons [Bool -> Bool] (λb:Bool. b) nil [Bool -> Bool])").0, "Bool -> Bool");
+        assert_eq!(run("λl:List (Bool * Unit). isnil [Bool * Unit] l").0, "List (Bool * Unit) -> Bool");
+        assert_eq!(run("λl:List List Bool. l").0, "List List Bool -> List List Bool");
+    }
+
+    #[test]
+    fn a_list_is_covariant() {
+        // List {a: Bool, b: Bool} <: List {a: Bool}
+        let source = "(λl:List {a: Bool}. isnil [{a: Bool}] l) (cons [{a: Bool, b: Bool}] {a = true, b = false} nil [{a: Bool, b: Bool}])";
+        assert_eq!(run(source).0, "Bool");
+        // e a cabeça de `cons[T]` pode ser um subtipo de T
+        assert!(run_source("cons [{a: Bool}] {a = true, b = false} nil [{a: Bool}]", 16).is_ok());
+        // …mas não o contrário
+        let e = run_source("(λl:List {a: Bool, b: Bool}. l) (nil [{a: Bool}])", 16).unwrap_err();
+        assert!(e.contains("argument has type"), "{e}");
+    }
+
+    #[test]
+    fn type_errors_point_at_the_culprit() {
+        let e = run_source("cons [Bool] unit nil [Bool]", 16).unwrap_err();
+        assert!(e.contains("expects a head of type `Bool`"), "{e}");
+        assert!(e.contains('^'), "{e}");
+        let e = run_source("cons [Bool] true true", 16).unwrap_err();
+        assert!(e.contains("expects a tail of type `List Bool`"), "{e}");
+        let e = run_source("head [Bool] true", 16).unwrap_err();
+        assert!(e.contains("expects a `List Bool`"), "{e}");
+        let e = run_source("isnil [Bool] (cons [Unit] unit nil [Unit])", 16).unwrap_err();
+        assert!(e.contains("`isnil[Bool]` expects a `List Bool`"), "{e}");
+    }
+
+    #[test]
+    fn head_and_tail_of_the_empty_list_are_stuck() {
+        // o passo pequeno não tem regra (TAPL deixa a operação parcial)
+        assert!(matches!(run("head [Bool] nil [Bool]").1, Outcome::Stuck(_)));
+        assert!(matches!(run("tail [Bool] nil [Bool]").1, Outcome::Stuck(_)));
+    }
+
+    #[test]
+    fn list_words_stay_usable_as_identifiers() {
+        // só valem antes de `[`
+        assert_eq!(value("(λhead:Bool. λtail:Bool. head) true false"), "true");
+        assert_eq!(value("{head = true, tail = false}.head"), "true");
+        assert_eq!(run("λnil:Bool. nil").0, "Bool -> Bool");
+    }
+
+    #[test]
+    fn terms_print_and_parse_back() {
+        for source in [
+            "nil [Bool]",
+            "cons [Bool] true (cons [Bool] false nil [Bool])",
+            "head [Bool] (tail [Bool] (cons [Bool] true nil [Bool]))",
+            "isnil [Bool -> Bool] nil [Bool -> Bool]",
+            "λl:List Bool. (head [Bool] l, isnil [Bool] l)",
+        ] {
+            let term = parse_ext_source(source).unwrap();
+            let again = parse_ext_source(&term.to_string()).unwrap_or_else(|e| panic!("{term}: {e}"));
+            assert_eq!(again, term, "{source}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_naturals_and_a_recursive_type_element() {
+        // um `μ` como elemento: `List (μN. <zero: Unit, succ: N>)`
+        let nat = "μN. <zero: Unit, succ: N>";
+        let body = "<zero: Unit, succ: μN. <zero: Unit, succ: N>>";
+        let zero = format!("fold [{nat}] <zero = unit> as {body}");
+        let source = format!("cons [{nat}] ({zero}) nil [{nat}]");
+        assert_eq!(run(&source).0, format!("List ({nat})").replace("μN. <zero: Unit, succ: N>", "μN. <succ:N, zero:Unit>"));
     }
 }

@@ -168,7 +168,7 @@ impl Language for StlcExt {
     const FAMILY_TITLE: &'static str = "Simply Typed Lambda Calculus";
     const AXES: &'static [AxisValue] = StlcExt::axes();
     const DESCRIPTION: &'static str =
-        "simply typed lambda calculus with unit, let, pairs, records, variants, refs, exceptions, recursive types, fix and subtyping";
+        "simply typed lambda calculus with unit, let, pairs, records, variants, refs, exceptions, recursive types, fix, lists and subtyping";
 
     type Term = Program;
     type Type = Ty;

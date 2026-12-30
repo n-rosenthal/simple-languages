@@ -54,6 +54,10 @@ pub const EXAMPLES: &[crate::backbone::runtime::language::Example] = &[
         source: "letrec even : (μN. <zero: Unit, succ: N>) -> Bool = λn:μN. <zero: Unit, succ: N>. case unfold [μN. <zero: Unit, succ: N>] n of <zero = u> => true | <succ = m> => if even m then false else true in even (fold [μN. <zero: Unit, succ: N>] <succ = fold [μN. <zero: Unit, succ: N>] <zero = unit> as <zero: Unit, succ: μN. <zero: Unit, succ: N>>> as <zero: Unit, succ: μN. <zero: Unit, succ: N>>)",
     },
     crate::backbone::runtime::language::Example {
+        title: "Listas: map com letrec",
+        source: "letrec map : (Bool -> Bool) -> List Bool -> List Bool = λf:Bool -> Bool. λl:List Bool. if isnil [Bool] l then nil [Bool] else cons [Bool] (f (head [Bool] l)) (map f (tail [Bool] l)) in map (λb:Bool. if b then false else true) (cons [Bool] true (cons [Bool] false nil [Bool]))",
+    },
+    crate::backbone::runtime::language::Example {
         title: "Erro de tipo com o trecho culpado",
         source: "let r = {a = unit} in r.inexistente",
     },

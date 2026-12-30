@@ -36,10 +36,21 @@ const EXAMPLES: &[Example] = &[
         title: "Composição polimórfica",
         source: "compose = ΛA. ΛB. ΛC. λf:B->C. λg:A->B. λx:A. f (g x) ;; not = λb:Bool. if b then false else true ;; compose [Bool] [Bool] [Bool] not not true",
     },
+    Example { title: "Um pacote existencial", source: "{*Bool, true} as ∃X. X" },
+    Example {
+        title: "Abrindo um pacote: o tipo escondido é abstrato",
+        source: "let {X, x} = ({*Bool, λb:Bool. b} as ∃X. X->Bool) in x",
+    },
+    Example {
+        title: "Um TAD contador (∃X com as operações codificadas)",
+        source: "counter = {*Bool, ΛR. λk:Bool->(Bool->Bool)->(Bool->Bool)->R. k false (λb:Bool. if b then false else true) (λb:Bool. b)} as ∃X. ∀R. (X->(X->X)->(X->Bool)->R)->R ;; let {X, c} = counter in c [Bool] (λn:X. λinc:X->X. λget:X->Bool. get (inc n))",
+    },
     Example { title: "Nada se reduz sob Λ", source: "ΛX. (λx:X->X. x) (λy:X. y)" },
     Example { title: "Variável de tipo fora de escopo", source: "λx:X. x" },
     Example { title: "Instância errada", source: "(ΛX. λx:X. x) [Bool] (λb:Bool. b)" },
     Example { title: "Aplicar um booleano a um tipo (trava)", source: "true [Bool]" },
+    Example { title: "O tipo abstrato não escapa do unpack", source: "let {X, x} = ({*Bool, true} as ∃X. X) in x" },
+    Example { title: "O pacote não cumpre o seu tipo", source: "{*Bool, λb:Bool. b} as ∃X. X" },
 ];
 
 const SYNTAX: &[Syntax] = &[
@@ -55,17 +66,25 @@ const SYNTAX: &[Syntax] = &[
             r"t_1\ t_2",
             r"\Lambda X.\, t",
             r"t\ [T]",
+            r"\{{*}T,\, t\}\ \mathsf{as}\ T",
+            r"\mathsf{let}\ \{X, x\} = t_1\ \mathsf{in}\ t_2",
         ],
     },
     Syntax {
         title: "valores",
         meta: "v",
-        productions: &[r"\mathsf{true}", r"\mathsf{false}", r"\lambda x{:}T.\, t", r"\Lambda X.\, t"],
+        productions: &[
+            r"\mathsf{true}",
+            r"\mathsf{false}",
+            r"\lambda x{:}T.\, t",
+            r"\Lambda X.\, t",
+            r"\{{*}T,\, v\}\ \mathsf{as}\ T",
+        ],
     },
     Syntax {
         title: "tipos",
         meta: "T",
-        productions: &[r"X", r"\mathsf{Bool}", r"T_1 \to T_2", r"\forall X.\, T"],
+        productions: &[r"X", r"\mathsf{Bool}", r"T_1 \to T_2", r"\forall X.\, T", r"\exists X.\, T"],
     },
     Syntax {
         title: "contextos",
@@ -83,7 +102,7 @@ impl Language for SystemF {
         AxisValue::new("polymorphism", "universal"),
     ];
     const DESCRIPTION: &'static str =
-        "System F (TAPL ch. 23): λ with Bool plus type abstraction ΛX. t, type application t [T] and ∀; type Λ or /\\, ∀ or forall";
+        "System F (TAPL ch. 23): λ with Bool plus type abstraction ΛX. t, type application t [T] and ∀, and existential types ∃X. T with pack {*T, t} as ∃X. T and let {X, x} = t in t; type Λ or /\\, ∀ or forall, ∃ or exists";
     const SUPPORTS_DEFINITIONS: bool = true;
 
     type Term = Term;

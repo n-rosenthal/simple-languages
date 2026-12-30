@@ -18,6 +18,7 @@ use crate::features::lets::*;
 use crate::features::pairs::*;
 use crate::features::exceptions::*;
 use crate::features::fix::*;
+use crate::features::lists::*;
 use crate::features::recursive::*;
 use crate::features::records::*;
 use crate::features::refs::*;
@@ -37,6 +38,7 @@ pub enum Term {
     Exc(Exceptions<Term>),
     Mu(Recursive<Term, Ty>),
     Fixp(Fix<Term>),
+    Lst(Lists<Term, Ty>),
 }
 
 // --- construtores ---------------------------------------------------------------
@@ -105,6 +107,21 @@ pub fn fold(ty: Ty, t: Term) -> Term {
 pub fn unfold(ty: Ty, t: Term) -> Term {
     Term::Mu(Recursive::Unfold { ann: ty, body: Box::new(t) })
 }
+pub fn nil(elem: Ty) -> Term {
+    Term::Lst(Lists::Nil { elem })
+}
+pub fn cons(elem: Ty, head: Term, tail: Term) -> Term {
+    Term::Lst(Lists::Cons { elem, head: Box::new(head), tail: Box::new(tail) })
+}
+pub fn isnil(elem: Ty, list: Term) -> Term {
+    Term::Lst(Lists::IsNil { elem, list: Box::new(list) })
+}
+pub fn head(elem: Ty, list: Term) -> Term {
+    Term::Lst(Lists::Head { elem, list: Box::new(list) })
+}
+pub fn tail(elem: Ty, list: Term) -> Term {
+    Term::Lst(Lists::Tail { elem, list: Box::new(list) })
+}
 pub fn let_in(binder: &str, bound: Term, body: Term) -> Term {
     Term::Let(Lets::Let { binder: binder.into(), bound: Box::new(bound), body: Box::new(body) })
 }
@@ -133,6 +150,7 @@ impl fmt::Display for Term {
             Self::Exc(n) => fmt_exceptions(n, f),
             Self::Mu(n) => fmt_recursive(n, f),
             Self::Fixp(n) => fmt_fix(n, f),
+            Self::Lst(n) => fmt_lists(n, f),
         }
     }
 }
@@ -149,6 +167,7 @@ impl ToLatex for Term {
             Self::Exc(n) => latex_exceptions(n),
             Self::Mu(n) => latex_recursive(n),
             Self::Fixp(n) => latex_fix(n),
+            Self::Lst(n) => latex_lists(n),
         }
     }
 }
@@ -169,6 +188,9 @@ impl FamilyTerm for Term {
             Self::Mu(Recursive::Fold { body, .. }) => body.is_value(),
             Self::Mu(_) => false,
             Self::Fixp(_) => false,
+            Self::Lst(Lists::Nil { .. }) => true,
+            Self::Lst(Lists::Cons { head, tail, .. }) => head.is_value() && tail.is_value(),
+            Self::Lst(_) => false,
         }
     }
     fn is_atom(&self) -> bool {
@@ -181,6 +203,7 @@ impl FamilyTerm for Term {
                 | Self::Rec(Records::Record(_))
                 | Self::Var(Variants::Tag { .. })
                 | Self::Ref(Refs::Loc(_))
+                | Self::Lst(Lists::Nil { .. })
         )
     }
     fn is_open(&self) -> bool {
@@ -307,6 +330,17 @@ impl HasFix for Term {
         }
     }
 }
+impl HasLists<Ty> for Term {
+    fn from_lists(node: Lists<Self, Ty>) -> Self {
+        Self::Lst(node)
+    }
+    fn as_lists(&self) -> Option<&Lists<Self, Ty>> {
+        match self {
+            Self::Lst(n) => Some(n),
+            _ => None,
+        }
+    }
+}
 impl Syntax for Term {
     fn as_var(&self) -> Option<&str> {
         match self {
@@ -329,6 +363,7 @@ impl Syntax for Term {
             Self::Exc(n) => children_exceptions(n),
             Self::Mu(n) => children_recursive(n),
             Self::Fixp(n) => children_fix(n),
+            Self::Lst(n) => children_lists(n),
         }
     }
     fn binder(&self) -> Option<Binder<'_>> {
@@ -351,6 +386,7 @@ impl Syntax for Term {
             Self::Exc(n) => rebuild_exceptions(n, children),
             Self::Mu(n) => rebuild_recursive(n, children),
             Self::Fixp(n) => rebuild_fix(n, children),
+            Self::Lst(n) => rebuild_lists(n, children),
         }
     }
     fn same_node(&self, other: &Self) -> bool {
@@ -365,6 +401,7 @@ impl Syntax for Term {
             (Self::Exc(a), Self::Exc(b)) => same_node_exceptions(a, b),
             (Self::Mu(a), Self::Mu(b)) => same_node_recursive(a, b),
             (Self::Fixp(a), Self::Fixp(b)) => same_node_fix(a, b),
+            (Self::Lst(a), Self::Lst(b)) => same_node_lists(a, b),
             _ => false,
         }
     }
@@ -375,19 +412,19 @@ impl Syntax for Term {
 crate::compose_rules! {
     pub enum StepRule {
         Let(LetStepRule), Lam(ByValueRule), Bool(BoolStepRule), Pair(PairStepRule), Rec(RecordStepRule),
-        Var(VariantStepRule), Ref(RefStepRule), Exc(ExceptionStepRule), Mu(RecursiveStepRule), Fixp(FixStepRule)
+        Var(VariantStepRule), Ref(RefStepRule), Exc(ExceptionStepRule), Mu(RecursiveStepRule), Fixp(FixStepRule), Lst(ListStepRule)
     }
 }
 crate::compose_rules! {
     pub enum EvalRule {
         Let(LetEvalRule), Lam(LamEvalRule), Value(ValueRule), Bool(BoolEvalRule),
-        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule), Exc(ExceptionEvalRule), Mu(RecursiveEvalRule), Fixp(FixEvalRule)
+        Pair(PairEvalRule), Rec(RecordEvalRule), Var(VariantEvalRule), Ref(RefEvalRule), Exc(ExceptionEvalRule), Mu(RecursiveEvalRule), Fixp(FixEvalRule), Lst(ListEvalRule)
     }
 }
 crate::compose_rules! {
     pub enum TypingRule {
         Let(LetTypingRule), Lam(LamTypingRule), Bool(BoolTypingRule),
-        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule), Exc(ExceptionTypingRule), Mu(RecursiveTypingRule), Fixp(FixTypingRule)
+        Pair(PairTypingRule), Rec(RecordTypingRule), Var(VariantTypingRule), Ref(RefTypingRule), Exc(ExceptionTypingRule), Mu(RecursiveTypingRule), Fixp(FixTypingRule), Lst(ListTypingRule)
     }
 }
 
@@ -429,6 +466,7 @@ pub fn step_in(t: &Term, store: &mut Store<Term>) -> Option<(StepRule, Term, Pat
             Term::Exc(n) => step_exceptions(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Term::Mu(n) => step_recursive(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Term::Fixp(n) => step_fix::<Term, Ty>(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
+            Term::Lst(n) => step_lists(n, &mut sub).map(|(r, t, p)| (r.into(), t, p)),
             Term::Ref(_) => unreachable!("handled above"),
         }
     };
@@ -449,6 +487,7 @@ pub enum EvalFailure {
     Exception(ExceptionEvalError<Term>),
     Recursive(RecursiveEvalError<Term>),
     Fix(FixEvalError<Term>),
+    List(ListEvalError<Term>),
     /// O passo grande aninhou demais (provavelmente diverge).
     TooDeep { limit: usize },
 }
@@ -470,6 +509,11 @@ impl From<PairEvalError<Term>> for EvalFailure {
 impl From<FixEvalError<Term>> for EvalFailure {
     fn from(e: FixEvalError<Term>) -> Self {
         Self::Fix(e)
+    }
+}
+impl From<ListEvalError<Term>> for EvalFailure {
+    fn from(e: ListEvalError<Term>) -> Self {
+        Self::List(e)
     }
 }
 impl From<RecursiveEvalError<Term>> for EvalFailure {
@@ -553,6 +597,7 @@ pub fn eval_in(t: &Term, store: &mut Store<Term>) -> Result<Evaluation, Located<
         Term::Exc(n) => eval_exceptions(t, n, &mut sub),
         Term::Mu(n) => eval_recursive(t, n, &mut sub),
         Term::Fixp(n) => eval_fix::<Term, Ty, _, _>(t, n, &mut sub),
+        Term::Lst(n) => eval_lists(t, n, &mut sub),
         Term::Ref(_) => unreachable!("handled above"),
     }
 }
@@ -568,6 +613,7 @@ pub enum TypeFailure {
     Exception(ExceptionTypeError<Ty>),
     Recursive(RecursiveTypeError<Ty>),
     Fix(FixTypeError<Ty>),
+    List(ListTypeError<Ty>),
 }
 impl From<LambdaTypeError<Ty>> for TypeFailure {
     fn from(e: LambdaTypeError<Ty>) -> Self {
@@ -587,6 +633,11 @@ impl From<PairTypeError<Ty>> for TypeFailure {
 impl From<FixTypeError<Ty>> for TypeFailure {
     fn from(e: FixTypeError<Ty>) -> Self {
         Self::Fix(e)
+    }
+}
+impl From<ListTypeError<Ty>> for TypeFailure {
+    fn from(e: ListTypeError<Ty>) -> Self {
+        Self::List(e)
     }
 }
 impl From<RecursiveTypeError<Ty>> for TypeFailure {
@@ -633,6 +684,7 @@ pub fn typ_in(ctx: &Context<Ty>, sigma: &[Ty], t: &Term) -> Result<Typing, Locat
         Term::Exc(n) => type_exceptions(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Term::Mu(n) => type_recursive(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Term::Fixp(n) => type_fix(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
+        Term::Lst(n) => type_lists(t, ctx, n, &mut |c, s| typ_in(c, sigma, s)),
         Term::Ref(n) => type_refs(t, ctx, sigma, n, &mut |c, s| typ_in(c, sigma, s)),
     }
 }

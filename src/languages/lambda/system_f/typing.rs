@@ -16,9 +16,10 @@ use std::marker::PhantomData;
 use crate::backbone::render::outline::Located;
 use crate::backbone::semantics::{Order, Typing, TypingDerivation};
 use crate::backbone::Context;
-use crate::features::bools::{type_bools, BoolTypingRule};
+use crate::features::bools::{type_bools, BoolTypingRule, Bools};
 use crate::features::core::TypeError as CoreTypeError;
 use crate::features::lambda::{type_lambda, ArrowType, LamTypingRule, Lambda, LambdaTypeError};
+use crate::features::exist::{type_exist, ExistTypeError, ExistTypingRule};
 use crate::features::poly::{type_poly, well_formed, Poly, PolyTypeError, PolyTypingRule, TypeSyntax};
 use crate::backbone::semantics::{Derivation, Typed};
 
@@ -27,7 +28,7 @@ use super::terms::Term;
 use super::types::Type;
 
 crate::compose_rules! {
-    pub enum TypingRule { Bool(BoolTypingRule), Lam(LamTypingRule), Poly(PolyTypingRule) }
+    pub enum TypingRule { Bool(BoolTypingRule), Lam(LamTypingRule), Poly(PolyTypingRule), Exist(ExistTypingRule) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +39,12 @@ pub enum TypeError {
     NotPolymorphic { found: Type },
     /// `t [T]` com `T` fora do limite de `X`.
     BoundViolation { arg: Type, bound: Type },
+    /// `{*T, t} as U` com `U` que não é `∃X. T`, ou `unpack` de um termo que não é um pacote.
+    NotExistential { found: Type },
+    /// O valor de um pacote não tem o tipo que a testemunha promete.
+    PackMismatch { expected: Type, found: Type },
+    /// O resultado de um `unpack` menciona o tipo abstrato.
+    TypeEscape { name: String, found: Type },
     /// `Top` ou um limite em System F, que não os tem.
     OutsideTheLanguage { found: Type },
     ArgumentMismatch { expected: Type, found: Type },
@@ -59,6 +66,16 @@ impl fmt::Display for TypeError {
             Self::BoundViolation { arg, bound } => {
                 write!(f, "type argument `{arg}` is not a subtype of the bound `{bound}`")
             }
+            Self::NotExistential { found } => {
+                write!(f, "expected an existential type `∃X. T`, found `{found}`")
+            }
+            Self::PackMismatch { expected, found } => {
+                write!(f, "the package holds a `{found}`, but its type promises `{expected}`")
+            }
+            Self::TypeEscape { name, found } => write!(
+                f,
+                "the abstract type `{name}` escapes its scope: the result has type `{found}`"
+            ),
             Self::OutsideTheLanguage { found } => write!(
                 f,
                 "`{found}` is not part of this language: `Top` and bounded quantification belong to f-sub"
@@ -111,6 +128,18 @@ impl From<PolyTypeError<Type>> for TypeError {
     }
 }
 
+impl From<ExistTypeError<Type>> for TypeError {
+    fn from(error: ExistTypeError<Type>) -> Self {
+        match error {
+            ExistTypeError::NotExistential { found } => Self::NotExistential { found },
+            ExistTypeError::UnboundTypeVariable { name } => Self::UnboundTypeVariable { name },
+            ExistTypeError::BoundViolation { arg, bound } => Self::BoundViolation { arg, bound },
+            ExistTypeError::PackMismatch { expected, found } => Self::PackMismatch { expected, found },
+            ExistTypeError::TypeEscape { name, found } => Self::TypeEscape { name, found },
+        }
+    }
+}
+
 /// A tipagem de uma linguagem com `Poly` sobre o [`Type`] compartilhado, para a
 /// disciplina `D`.
 pub struct PolyTyping<D: Discipline>(PhantomData<D>);
@@ -140,6 +169,35 @@ impl<D: Discipline> PolyTyping<D> {
             }
         }
         match term {
+            // `if` com os limites em Δ: a condição pode ser uma variável `X <: Bool`, e os
+            // ramos se juntam pela subtipagem em Δ
+            Term::Bool(Bools::If(condition, then_branch, else_branch)) => {
+                let condition = Self::locate_in(ctx, env, condition).map_err(|e| e.under(0))?;
+                if !D::subtype(env, &condition.conclusion.ty, &Type::Bool) {
+                    return Err(Located::at(
+                        TypeError::InvalidCondition { found: condition.conclusion.ty },
+                        vec![0],
+                    ));
+                }
+                let then_branch = Self::locate_in(ctx, env, then_branch).map_err(|e| e.under(1))?;
+                let else_branch = Self::locate_in(ctx, env, else_branch).map_err(|e| e.under(2))?;
+                let (a, b) = (&then_branch.conclusion.ty, &else_branch.conclusion.ty);
+                let ty = if D::subtype(env, a, b) {
+                    b.clone()
+                } else if D::subtype(env, b, a) {
+                    a.clone()
+                } else {
+                    return Err(Located::at(
+                        TypeError::BranchTypeMismatch { then_type: a.clone(), else_type: b.clone() },
+                        vec![2],
+                    ));
+                };
+                Ok(Derivation::node(
+                    Typed::new(ctx.clone(), term.clone(), ty),
+                    BoolTypingRule::If.into(),
+                    vec![condition, then_branch, else_branch],
+                ))
+            }
             Term::Bool(node) => type_bools(
                 term,
                 ctx,
@@ -182,6 +240,15 @@ impl<D: Discipline> PolyTyping<D> {
                 let mut sub = |inner: &Context<Type>, child: &Term| Self::locate_in(inner, env, child);
                 type_lambda(term, ctx, node, true, &mut sub)
             }
+            Term::Exist(node) => type_exist::<_, _, D, _, _>(
+                term,
+                ctx,
+                env,
+                node,
+                &mut |inner_ctx: &Context<Type>, inner: &[(String, Type)], child: &Term| {
+                    Self::locate_in(inner_ctx, inner, child)
+                },
+            ),
             Term::Poly(node) => type_poly::<_, _, D, _, _>(
                 term,
                 ctx,

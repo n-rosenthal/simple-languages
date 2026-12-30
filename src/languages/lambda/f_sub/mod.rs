@@ -43,6 +43,8 @@ mod tests {
         // ∀X<:Top. X->X <: ∀X<:Top. X->Top (bodies, same bound)
         "(λf:∀X. X->Top. f [Bool] true) (ΛX. λx:X. x)",
         "ΛX. ΛY. λx:X. λy:Y. x",
+        "(ΛX<:Bool. λx:X. if x then false else x) [Bool] true",
+        "ΛX<:Bool. λx:X. if x then x else true",
     ];
 
     const OTHERS: &[&str] = &[
@@ -64,7 +66,7 @@ mod tests {
     fn the_examples_all_parse() {
         for example in FSub::examples() {
             for statement in example.source.split(";;") {
-                let term = statement.split_once(" = ").map_or(statement, |(_, rhs)| rhs);
+                let term = statement.split_once(" = ").filter(|(lhs, _)| !lhs.trim().contains(' ')).map_or(statement, |(_, rhs)| rhs);
                 assert!(FSub::parse(term.trim()).is_ok(), "{}: {statement}", example.title);
             }
         }
@@ -118,6 +120,16 @@ mod tests {
         assert!(matches!(
             ty("ΛX<:Bool. λx:X. (λy:X. y) true"),
             Err(TypeError::ArgumentMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn an_if_sees_a_variable_through_its_bound() {
+        // a condição é `X <: Bool`; os ramos `X` e `Bool` se juntam em `Bool`
+        assert_eq!(ty("ΛX<:Bool. λx:X. if x then x else true").unwrap(), "∀X<:Bool. X->Bool");
+        assert!(matches!(
+            ty("ΛX. λx:X. if x then true else false"),
+            Err(TypeError::InvalidCondition { .. })
         ));
     }
 
@@ -221,5 +233,69 @@ mod tests {
         assert_eq!(t.substitute_type("X", &Type::Bool).to_string(), "ΛY<:Bool. λy:Y. y");
         let shadowing = parse("ΛX<:X. λx:X. x");
         assert_eq!(shadowing.substitute_type("X", &Type::Bool).to_string(), "ΛX<:Bool. λx:X. x");
+    }
+
+    /// Existenciais limitados: `∃X<:B. T` (TAPL, cap. 24 sobre o cap. 26).
+    #[test]
+    fn bounded_existentials() {
+        assert_eq!(ty("{*Bool, true} as ∃X<:Bool. X").unwrap(), "∃X<:Bool. X");
+        // a testemunha respeita o limite
+        assert!(matches!(
+            ty("{*Bool->Bool, λb:Bool. b} as ∃X<:Bool. X"),
+            Err(TypeError::BoundViolation { .. })
+        ));
+        // o tipo escondido é visto pelo limite: `x : X <: Bool` serve de condição
+        assert_eq!(
+            ty("let {X, x} = ({*Bool, true} as ∃X<:Bool. X) in if x then false else true").unwrap(),
+            "Bool"
+        );
+        // sem limite, o tipo escondido é só um `Top`
+        assert!(matches!(
+            ty("let {X, x} = ({*Bool, true} as ∃X. X) in if x then false else true"),
+            Err(TypeError::InvalidCondition { .. })
+        ));
+        // e, como em System F, o tipo abstrato não escapa
+        assert!(matches!(
+            ty("let {X, x} = ({*Bool, true} as ∃X<:Bool. X) in x"),
+            Err(TypeError::TypeEscape { .. })
+        ));
+    }
+
+    #[test]
+    fn a_package_is_checked_with_subsumption() {
+        // a testemunha pode ser um subtipo do limite, e o valor, um subtipo do prometido
+        assert_eq!(ty("{*Bool, true} as ∃X<:Top. X").unwrap(), "∃X. X");
+        assert_eq!(ty("{*Top, true} as ∃X. X").unwrap(), "∃X. X");
+        assert_eq!(
+            ty("{*Bool->Bool, λb:Top. true} as ∃X. X").unwrap(),
+            "∃X. X"
+        );
+    }
+
+    #[test]
+    fn existentials_are_covariant_in_the_body_with_equal_bounds() {
+        let a = Type::exists_bounded("X", Type::Bool, Type::arrow(Type::named("X"), Type::named("X")));
+        let b = Type::exists_bounded("Y", Type::Bool, Type::arrow(Type::named("Y"), Type::Bool));
+        assert!(crate::features::types::Subtyping::is_subtype_of(&a, &b));
+        assert!(!crate::features::types::Subtyping::is_subtype_of(&b, &a));
+        // limites diferentes não se comparam (kernel)
+        let c = Type::exists_bounded("X", Type::Top, Type::named("X"));
+        let d = Type::exists_bounded("X", Type::Bool, Type::named("X"));
+        assert!(!crate::features::types::Subtyping::is_subtype_of(&c, &d));
+        assert!(!crate::features::types::Subtyping::is_subtype_of(&d, &c));
+        // um pacote de `∃X<:Bool. X->X` vale onde se espera `∃X<:Bool. X->Bool`
+        assert_eq!(
+            ty("(λp:∃X<:Bool. X->Bool. true) ({*Bool, λb:Bool. b} as ∃X<:Bool. X->X)").unwrap(),
+            "Bool"
+        );
+        // …e não o contrário
+        assert!(ty("(λp:∃X<:Bool. X->X. true) ({*Bool, λb:Bool. true} as ∃X<:Bool. X->Bool)").is_err());
+    }
+
+    #[test]
+    fn existential_packages_evaluate_like_in_system_f() {
+        let t = parse("let {X, x} = ({*Bool, if true then false else true} as ∃X<:Bool. X) in true");
+        let trace = run::<SystemFSmallStep>(t);
+        assert_eq!(trace.final_state, parse("true"));
     }
 }

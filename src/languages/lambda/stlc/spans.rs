@@ -2,50 +2,45 @@
 //! [`SpanTree`] no lugar de `Term` (mesma forma que `Term::outline`). O tipo
 //! de uma abstração é lido (e descartado) pelo parser de tipos de verdade.
 
-use crate::backbone::syntax::frontend::left_chain;
 use crate::backbone::render::outline::SpanTree;
 
 use super::parser::{ParseError, StlcParser, TokenStream, APPLICATION_STARTS};
 use super::token::StlcTokenType as T;
+use crate::languages::lambda::typed_syntax::{self as syntax, Grammar, LamToken, LamTokenType};
 
-fn term(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
-    left_chain(stream, APPLICATION_STARTS, &atom, &|f, x| {
-        SpanTree::covering(f.span.start, vec![f, x])
-    })
-}
+/// A gramática compartilhada ([`syntax`]) construindo posições em vez de termos.
+struct Spans;
 
-fn atom(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
-    match stream.peek_kind() {
-        Some(T::Lambda) => {
-            let start = stream.next().map_or(0, |t| t.span.start);
-            stream.expect(T::Identifier)?;
-            stream.expect(T::Colon)?;
-            StlcParser::parse_type(stream)?;
-            stream.expect(T::Dot)?;
-            let body = term(stream)?;
-            Ok(SpanTree::covering(start, vec![body]))
-        }
-        Some(T::If) => {
-            let start = stream.next().map_or(0, |t| t.span.start);
-            let condition = term(stream)?;
-            stream.expect(T::Then)?;
-            let then_branch = term(stream)?;
-            stream.expect(T::Else)?;
-            let else_branch = term(stream)?;
-            Ok(SpanTree::covering(start, vec![condition, then_branch, else_branch]))
-        }
-        Some(T::LParen) => group(stream),
-        Some(T::True | T::False | T::Identifier) => stream.advance().map(|t| SpanTree::leaf(t.span)),
-        _ => Err(stream.unexpected()),
+impl Grammar for Spans {
+    type Out = SpanTree;
+    type Ty = ();
+    const STARTS: &'static [LamTokenType] = APPLICATION_STARTS;
+
+    fn parse_type(stream: &mut TokenStream<'_>) -> Result<(), ParseError> {
+        StlcParser::parse_type(stream).map(|_| ())
+    }
+    fn variable(token: LamToken) -> SpanTree {
+        SpanTree::leaf(token.span)
+    }
+    fn boolean(token: LamToken) -> SpanTree {
+        SpanTree::leaf(token.span)
+    }
+    fn if_then_else(start: usize, condition: SpanTree, then_branch: SpanTree, else_branch: SpanTree) -> SpanTree {
+        SpanTree::covering(start, vec![condition, then_branch, else_branch])
+    }
+    fn lambda(start: usize, _: LamToken, _: (), body: SpanTree) -> SpanTree {
+        SpanTree::covering(start, vec![body])
+    }
+    fn apply(func: SpanTree, arg: SpanTree) -> SpanTree {
+        SpanTree::covering(func.span.start, vec![func, arg])
+    }
+    fn group(open: usize, inner: SpanTree, close: usize) -> SpanTree {
+        inner.grouped(open, close)
     }
 }
 
-/// `( termo )`, com o span do grupo incluindo os parênteses.
-fn group(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
-    let open = stream.expect(T::LParen)?.span.start;
-    let inner = term(stream)?;
-    let close = stream.expect(T::RParen)?.span.end;
-    Ok(inner.grouped(open, close))
+fn term(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
+    syntax::term::<Spans>(stream)
 }
 
 /// Está dentro da anotação de tipo de uma abstração (entre `:` e `.`)?
@@ -75,6 +70,8 @@ pub fn highlights(source: &str) -> Option<Vec<crate::backbone::render::outline::
             T::Identifier if i > 0 && tokens[i - 1].kind == T::Lambda => C::Param,
             T::Identifier if in_annotation(tokens, i) => C::Type,
             T::Identifier => C::Variable,
+            // tokens de outras linguagens λ: o léxico de `stlc` não os produz
+            _ => C::Punct,
         }
     })
 }

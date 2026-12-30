@@ -28,6 +28,11 @@ impl<'a, K: Copy + Eq> TokenStream<'a, K> {
         self.tokens.get(self.position)
     }
 
+    /// O token `n` posições à frente do próximo (`0` é o próximo), sem consumi-lo.
+    pub fn peek_nth(&self, n: usize) -> Option<&'a Token<K>> {
+        self.tokens.get(self.position + n)
+    }
+
     /// O tipo do próximo token.
     pub fn peek_kind(&self) -> Option<K> {
         self.peek().map(|token| token.kind)

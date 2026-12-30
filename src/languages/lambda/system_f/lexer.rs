@@ -2,7 +2,8 @@
 //!
 //! Além dos tokens de `stlc`: `Λ` (ou `/\`) abre uma abstração de tipo, `∀` (ou
 //! `forall`) um quantificador, `[` `]` cercam o argumento de tipo e `<:` escreve
-//! o limite de uma variável de tipo (só F<: o aceita na tipagem).
+//! o limite de uma variável de tipo (só F<: o aceita na tipagem). Os existenciais
+//! (cap. 24) trazem `∃` (ou `exists`), as chaves, `*`, `,`, `=` e as palavras `let`, `in` e `as`.
 
 use crate::backbone::syntax::frontend::{lex, LexSpec, Words};
 use crate::backbone::{Lexer, SourceLine};
@@ -21,11 +22,16 @@ const SPEC: LexSpec<SfTokenType> = LexSpec {
         ("then", T::Then),
         ("else", T::Else),
         ("forall", T::Forall),
+        ("exists", T::Exists),
+        ("let", T::Let),
+        ("in", T::In),
+        ("as", T::As),
     ],
     symbols: &[
         ("λ", T::Lambda),
         ("Λ", T::BigLambda),
         ("∀", T::Forall),
+        ("∃", T::Exists),
         ("/\\", T::BigLambda),
         ("\\", T::Lambda),
         (".", T::Dot),
@@ -36,6 +42,11 @@ const SPEC: LexSpec<SfTokenType> = LexSpec {
         (")", T::RParen),
         ("[", T::LBracket),
         ("]", T::RBracket),
+        ("{", T::LBrace),
+        ("}", T::RBrace),
+        (",", T::Comma),
+        ("*", T::Star),
+        ("=", T::Equals),
     ],
     integer: None,
     words: Words::Identifier(T::Identifier),
@@ -82,6 +93,20 @@ mod tests {
         assert_eq!(kinds("/\\X. x"), kinds("ΛX. x"));
         assert_eq!(kinds("forall X. X"), kinds("∀X. X"));
         assert_eq!(kinds("\\x:A. x"), kinds("λx:A. x"));
+    }
+
+    #[test]
+    fn existential_packages() {
+        use SfTokenType::*;
+        assert_eq!(
+            kinds("{*Bool, x} as ∃X. X"),
+            vec![LBrace, Star, Identifier, Comma, Identifier, RBrace, As, Exists, Identifier, Dot, Identifier]
+        );
+        assert_eq!(
+            kinds("let {X, x} = p in x"),
+            vec![Let, LBrace, Identifier, Comma, Identifier, RBrace, Equals, Identifier, In, Identifier]
+        );
+        assert_eq!(kinds("exists X. X"), kinds("∃X. X"));
     }
 
     #[test]

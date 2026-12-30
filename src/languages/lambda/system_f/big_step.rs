@@ -4,6 +4,8 @@
 //!   ΛX. t ⇓ ΛX. t                                  (E-TAbs)
 //!   t1 ⇓ ΛX. t12   [X ↦ T2] t12 ⇓ v   ⟹  t1 [T2] ⇓ v   (E-TApp)
 //! ```
+//!
+//! e as dos existenciais (cap. 24): `E-Pack` e `E-Unpack`.
 
 use std::fmt;
 
@@ -12,6 +14,7 @@ use crate::backbone::semantics::{BigStep, Derivation, Eval, EvalDerivation};
 use crate::features::bools::{eval_bools, BoolEvalRule, Bools};
 use crate::features::core::{EvalError as CoreEvalError, ValueRule};
 use crate::features::lambda::{eval_lambda, LamEvalRule, LambdaEvalError};
+use crate::features::exist::{eval_exist, ExistEvalError, ExistEvalRule};
 use crate::features::poly::{eval_poly, PolyEvalError, PolyEvalRule};
 
 use super::terms::Term;
@@ -20,7 +23,7 @@ use super::terms::Term;
 pub const MAX_DEPTH: usize = 200;
 
 crate::compose_rules! {
-    pub enum EvalRule { Value(ValueRule), Bool(BoolEvalRule), Lam(LamEvalRule), Poly(PolyEvalRule) }
+    pub enum EvalRule { Value(ValueRule), Bool(BoolEvalRule), Lam(LamEvalRule), Poly(PolyEvalRule), Exist(ExistEvalRule) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +31,7 @@ pub enum EvalError {
     UnboundVariable { name: String },
     NotAFunction { found: Term },
     NotATypeAbstraction { found: Term },
+    NotAPackage { found: Term },
     InvalidCondition { found: Term },
     TooDeep { limit: usize },
 }
@@ -40,6 +44,7 @@ impl fmt::Display for EvalError {
             Self::NotATypeAbstraction { found } => {
                 write!(f, "cannot apply `{found}` to a type: not a type abstraction")
             }
+            Self::NotAPackage { found } => write!(f, "cannot open `{found}`: not a package"),
             Self::InvalidCondition { found } => write!(f, "if condition must be a Bool, found `{found}`"),
             Self::TooDeep { limit } => {
                 write!(f, "evaluation exceeded the depth limit of {limit} (diverges?)")
@@ -70,6 +75,7 @@ impl SystemFBigStep {
             Term::Bool(node) => eval_bools(term, node, &mut sub),
             Term::Lam(node) => eval_lambda(term, node, true, &mut sub),
             Term::Poly(node) => eval_poly(term, node, &mut sub),
+            Term::Exist(node) => eval_exist(term, node, &mut sub),
         }
     }
 }
@@ -98,6 +104,13 @@ impl From<PolyEvalError<Term>> for EvalError {
     fn from(error: PolyEvalError<Term>) -> Self {
         let PolyEvalError::NotATypeAbstraction { found } = error;
         Self::NotATypeAbstraction { found }
+    }
+}
+
+impl From<ExistEvalError<Term>> for EvalError {
+    fn from(error: ExistEvalError<Term>) -> Self {
+        let ExistEvalError::NotAPackage { found } = error;
+        Self::NotAPackage { found }
     }
 }
 

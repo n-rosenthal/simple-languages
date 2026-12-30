@@ -1,33 +1,6 @@
-//! Tokens de `stlc` (cálculo λ simplesmente tipado, com `Bool`).
+//! Tokens de `stlc` (cálculo λ simplesmente tipado, com `Bool`): os compartilhados
+//! de [`typed_syntax`](crate::languages::lambda::typed_syntax). O léxico de `stlc`
+//! só produz `λ`, `.`, `:`, `->`, parênteses, identificadores e as palavras-chave
+//! de `if` e `true`/`false`.
 
-use crate::backbone::syntax::frontend::Token;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StlcTokenType {
-    /// `λ` ou `\`
-    Lambda,
-    /// `.`
-    Dot,
-    /// `:`
-    Colon,
-    /// `->`
-    Arrow,
-    /// `(`
-    LParen,
-    /// `)`
-    RParen,
-    /// Variáveis e nomes de tipos base (`x`, `f1`, `Bool`, `A`).
-    Identifier,
-    /// `true`
-    True,
-    /// `false`
-    False,
-    /// `if`
-    If,
-    /// `then`
-    Then,
-    /// `else`
-    Else,
-}
-
-pub type StlcToken = Token<StlcTokenType>;
+pub use crate::languages::lambda::typed_syntax::{LamToken as StlcToken, LamTokenType as StlcTokenType};

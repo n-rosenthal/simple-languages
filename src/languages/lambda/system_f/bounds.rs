@@ -39,7 +39,9 @@ impl Discipline for Invariant {
             Type::Top => false,
             Type::Bool | Type::Var(_) => true,
             Type::Arrow(a, b) => Self::admits(a) && Self::admits(b),
-            Type::Forall(_, bound, body) => **bound == Type::Top && Self::admits(body),
+            Type::Forall(_, bound, body) | Type::Exists(_, bound, body) => {
+                **bound == Type::Top && Self::admits(body)
+            }
         }
     }
 }
@@ -68,8 +70,9 @@ impl Kernel {
             (Type::Arrow(s1, s2), Type::Arrow(t1, t2)) => {
                 Self::subtype_in(env, t1, s1) && Self::subtype_in(env, s2, t2)
             }
-            // SA-All (kernel): limites equivalentes e corpos sob o mesmo `X <: B`
-            (Type::Forall(x, b1, body1), Type::Forall(y, b2, body2)) => {
+            // SA-All e SA-Some (kernel): limites equivalentes e corpos sob o mesmo `X <: B`
+            (Type::Forall(x, b1, body1), Type::Forall(y, b2, body2))
+            | (Type::Exists(x, b1, body1), Type::Exists(y, b2, body2)) => {
                 if !(Self::subtype_in(env, b1, b2) && Self::subtype_in(env, b2, b1)) {
                     return false;
                 }

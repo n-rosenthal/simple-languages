@@ -185,18 +185,28 @@ Merged into `main`, one step each, with `cargo test` and the golden after every 
 - **`f-sub`** (TAPL ch. 26) shares terms, lexer, parser and operational semantics with
   `system-f`; only the *typing discipline* differs (`BoundPolicy`: `Invariant` for
   System F, `Kernel` for F<:). `Poly::TyAbs` carries an optional bound and the typing
-  keeps an environment of bounded type variables. Known limit: `if` conditions and
-  branch joins use subtyping in an empty bound environment.
+  keeps an environment of bounded type variables; `if` and application are typed in
+  `PolyTyping` itself so they use subtyping under that environment.
+- **Existential types** (TAPL ch. 24, `features/exist.rs`): `pack` and `unpack` over the
+  same `Type` as `system-f`/`f-sub`, with `∃X<:B. T`. `unpack` binds a type variable, so
+  `TypeSyntax` gained `type_binder`/`rename_type_binder` and `substitute_type` handles
+  shadowing and capture for any such node. `T-Unpack` rejects results that mention the
+  abstract type (`TypeEscape`). The encoding with `∀` (24.3) is checked by a test.
+- **Amber rule** for subtyping between `μ` types (`Ty::subtype_in`): compare the bodies
+  assuming `X <: Y`, flipping the assumptions in contravariant positions, never
+  unfolding (the types stay iso-recursive).
+- **One grammar for the typed λ terms** (`lambda/typed_syntax.rs`): the tokens and the
+  `term`/`atom` productions are written once over a `Grammar` trait that says what to
+  build. `stlc` and `system-f` (hence `f-sub`) each give a `Term` builder and a
+  `SpanTree` builder, plus their own type parser and hooks (`ΛX. t` as an extra atom,
+  `t [T]` as a postfix). `stlc-rtl` already shared `stlc`'s parser. Error messages,
+  spans and the golden are unchanged.
 - **`stlc` keeps its own rule enums** on purpose: its LaTeX shows annotations
   (`λx:T`), which the fragments, shared with the untyped calculus, do not.
 
 Still open:
 
 - `nameless` is not on fragments (judged low value).
-- Subtyping between `μ` types (Amber rule, TAPL ch. 21).
-- `stlc`, `stlc-rtl` and `system-f` still repeat a lexer and a parser for `λ`, `if`
-  and application; extracting them touches error messages, spans and the golden of
-  several languages.
 - `org/arith.org` does not yet tangle the fragments (needs Emacs); the browser
   notation switcher, the page for `stlc-ext`, `system-f` and `f-sub`, and the WASM build
   were not tested in a browser.

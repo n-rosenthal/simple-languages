@@ -182,6 +182,23 @@ fn postfix(stream: &mut Stream<'_>) -> Parsed<(SpanTree, bool)> {
 /// O átomo, e se ele é uma etiqueta `<l = t>`.
 fn atom(stream: &mut Stream<'_>) -> Parsed<(SpanTree, bool)> {
     match stream.peek_kind() {
+        Some(T::Ident) if ExtParser::at_list_operation(stream).is_some() => {
+            let op = ExtParser::at_list_operation(stream).expect("checked above");
+            let start = start_of(stream); // consome a palavra
+            stream.expect(T::LBracket)?;
+            ExtParser::parse_type_stream(stream)?;
+            stream.expect(T::RBracket)?;
+            let operands = match op {
+                "nil" => vec![],
+                "cons" => {
+                    let head = postfix(stream)?.0;
+                    vec![head, postfix(stream)?.0]
+                }
+                _ => vec![postfix(stream)?.0],
+            };
+            // o span vai até o fim do último token lido (`nil [T]` não tem filhos)
+            Ok((SpanTree::new(Span::new(start, end_of(stream)), operands), false))
+        }
         Some(T::UnitKw | T::TrueKw | T::FalseKw | T::Ident) => {
             Ok((SpanTree::leaf(stream.advance()?.span), false))
         }
@@ -241,8 +258,10 @@ pub fn spans(source: &str) -> Option<SpanTree> {
 }
 
 fn is_type_name(token: &ExtToken) -> bool {
-    matches!(token.lexeme.as_str(), "Unit" | "Bool" | "Top" | "Bot")
+    matches!(token.lexeme.as_str(), "Unit" | "Bool" | "Top" | "Bot" | "List")
 }
+
+const LIST_WORDS: [&str; 5] = ["nil", "cons", "isnil", "head", "tail"];
 
 /// Os trechos de `source` com o seu papel, para colorir o texto.
 pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
@@ -253,6 +272,8 @@ pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
             T::Lambda => C::Binder,
             T::LetKw | T::InKw | T::CaseKw | T::OfKw | T::AsKw | T::RefKw | T::RaiseKw
             | T::TryKw | T::CatchKw | T::IfKw | T::ThenKw | T::ElseKw | T::FoldKw | T::UnfoldKw | T::FixKw | T::LetrecKw => C::Keyword,
+            // `nil [T]`, `cons [T]`…: palavras contextuais, antes de `[`
+            T::Ident if kind(i + 1) == Some(T::LBracket) && LIST_WORDS.contains(&tokens[i].lexeme.as_str()) => C::Keyword,
             T::Mu => C::Binder,
             T::TrueKw | T::FalseKw | T::UnitKw | T::Int => C::Literal,
             T::Arrow | T::FatArrow | T::ColonEq | T::Bang | T::Star => C::Operator,
