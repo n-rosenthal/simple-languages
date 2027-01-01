@@ -20,15 +20,18 @@ use crate::features::bools::{type_bools, BoolTypingRule, Bools};
 use crate::features::core::TypeError as CoreTypeError;
 use crate::features::lambda::{type_lambda, ArrowType, LamTypingRule, Lambda, LambdaTypeError};
 use crate::features::exist::{type_exist, ExistTypeError, ExistTypingRule};
+use crate::features::lists::{type_lists_with, ListTypeError, ListTypingRule};
 use crate::features::poly::{type_poly, well_formed, Poly, PolyTypeError, PolyTypingRule, TypeSyntax};
 use crate::backbone::semantics::{Derivation, Typed};
 
 use super::bounds::{Discipline, Invariant, Kernel};
+use super::omega::{KindError, Omega};
+use super::omega_sub::OmegaSub;
 use super::terms::Term;
 use super::types::Type;
 
 crate::compose_rules! {
-    pub enum TypingRule { Bool(BoolTypingRule), Lam(LamTypingRule), Poly(PolyTypingRule), Exist(ExistTypingRule) }
+    pub enum TypingRule { Bool(BoolTypingRule), Lam(LamTypingRule), Poly(PolyTypingRule), Exist(ExistTypingRule), List(ListTypingRule) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +48,10 @@ pub enum TypeError {
     PackMismatch { expected: Type, found: Type },
     /// O resultado de um `unpack` menciona o tipo abstrato.
     TypeEscape { name: String, found: Type },
+    /// Fω: um tipo mal formado quanto a kinds.
+    IllKinded { error: KindError },
+    /// Um erro das operações de lista.
+    List(ListTypeError<Type>),
     /// `Top` ou um limite em System F, que não os tem.
     OutsideTheLanguage { found: Type },
     ArgumentMismatch { expected: Type, found: Type },
@@ -63,9 +70,18 @@ impl fmt::Display for TypeError {
             Self::NotPolymorphic { found } => {
                 write!(f, "cannot apply a term of type `{found}` to a type; expected `∀X. T`")
             }
+            // em Fω o "limite" é o kind da variável (`Top` é o kind `*`)
+            Self::BoundViolation { arg, bound: Type::Top } => {
+                write!(f, "type argument `{arg}` does not have kind `*`")
+            }
+            Self::BoundViolation { arg, bound: Type::Kind(kind) } => {
+                write!(f, "type argument `{arg}` does not have kind `{kind}`")
+            }
             Self::BoundViolation { arg, bound } => {
                 write!(f, "type argument `{arg}` is not a subtype of the bound `{bound}`")
             }
+            Self::IllKinded { error } => write!(f, "{error}"),
+            Self::List(error) => write!(f, "{error}"),
             Self::NotExistential { found } => {
                 write!(f, "expected an existential type `∃X. T`, found `{found}`")
             }
@@ -128,6 +144,12 @@ impl From<PolyTypeError<Type>> for TypeError {
     }
 }
 
+impl From<ListTypeError<Type>> for TypeError {
+    fn from(error: ListTypeError<Type>) -> Self {
+        Self::List(error)
+    }
+}
+
 impl From<ExistTypeError<Type>> for TypeError {
     fn from(error: ExistTypeError<Type>) -> Self {
         match error {
@@ -148,6 +170,10 @@ pub struct PolyTyping<D: Discipline>(PhantomData<D>);
 pub type SystemFTyping = PolyTyping<Invariant>;
 /// F<: (kernel): subtipagem, `Top` e quantificação limitada.
 pub type FSubTyping = PolyTyping<Kernel>;
+/// Fω: operadores de tipo, kinds e tipos comparados módulo β e α.
+pub type FOmegaTyping = PolyTyping<Omega>;
+/// F<:ω: Fω com subtipagem e limites de qualquer kind.
+pub type FSubOmegaTyping = PolyTyping<OmegaSub>;
 
 impl<D: Discipline> PolyTyping<D> {
     /// `Γ; Δ ⊢ t : T`, com `env` = Δ, as variáveis de tipo em escopo e os seus limites.
@@ -164,8 +190,11 @@ impl<D: Discipline> PolyTyping<D> {
             }
         }
         if let Term::Poly(Poly::TyAbs { bound: Some(bound), .. }) = term {
-            if !D::BOUNDED {
+            if !D::BOUNDED || !D::admits_bound(bound) {
                 return Err(outside(bound));
+            }
+            if let Err(error) = D::check_bound(env, bound) {
+                return Err(Located::at(TypeError::IllKinded { error }, vec![]));
             }
         }
         match term {
@@ -236,6 +265,9 @@ impl<D: Discipline> PolyTyping<D> {
                     if let Err(name) = well_formed(ann, env) {
                         return Err(Located::at(TypeError::UnboundTypeVariable { name }, vec![]));
                     }
+                    if let Err(error) = D::check_annotation(env, ann) {
+                        return Err(Located::at(TypeError::IllKinded { error }, vec![]));
+                    }
                 }
                 let mut sub = |inner: &Context<Type>, child: &Term| Self::locate_in(inner, env, child);
                 type_lambda(term, ctx, node, true, &mut sub)
@@ -249,6 +281,23 @@ impl<D: Discipline> PolyTyping<D> {
                     Self::locate_in(inner_ctx, inner, child)
                 },
             ),
+            Term::Lst(node) => {
+                // o tipo dos elementos é uma anotação: bem formado e, em Fω, de kind `*`
+                let elem = crate::features::lists::elem_of(node);
+                if let Err(name) = well_formed(elem, env) {
+                    return Err(Located::at(TypeError::UnboundTypeVariable { name }, vec![]));
+                }
+                if let Err(error) = D::check_annotation(env, elem) {
+                    return Err(Located::at(TypeError::IllKinded { error }, vec![]));
+                }
+                type_lists_with(
+                    term,
+                    ctx,
+                    node,
+                    &mut |inner: &Context<Type>, child: &Term| Self::locate_in(inner, env, child),
+                    &|s: &Type, t: &Type| D::subtype(env, s, t),
+                )
+            }
             Term::Poly(node) => type_poly::<_, _, D, _, _>(
                 term,
                 ctx,

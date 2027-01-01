@@ -165,7 +165,9 @@ What the design left open, now settled:
 
 ## Progress after the trial (2026-12-28)
 
-Merged into `main`, one step each, with `cargo test` and the golden after every one:
+One step each, with `cargo test` and the golden after every one. Everything up to
+`system-f` is merged into `main`; from `f-sub` on it was delivered as files for review
+and is not merged yet:
 
 - **Fragments:** `Lets`, `Pairs`, `Records`, `Variants`, `Refs` (store), `Exceptions`,
   `Recursive` (iso-recursive `fold`/`unfold`), `Fix` (and `letrec` as parser sugar),
@@ -192,6 +194,27 @@ Merged into `main`, one step each, with `cargo test` and the golden after every 
   `TypeSyntax` gained `type_binder`/`rename_type_binder` and `substitute_type` handles
   shadowing and capture for any such node. `T-Unpack` rejects results that mention the
   abstract type (`TypeEscape`). The encoding with `∀` (24.3) is checked by a test.
+- **`f-omega`** (TAPL ch. 29) is a third discipline (`Omega`) over the same `Type`:
+  `λX::K. T`, `T T` and kinded `∀`/`∃`. The kind takes the bound's slot (`Type::Kind`,
+  `*` being `Top`), so `Poly`, `Exist` and `BoundPolicy` are reused: "the argument fits the
+  binder" is now kinding. Types are compared by β-normal form. Terms, lexer, parser and
+  semantics are `system-f`'s.
+- **`f-sub-omega`** (TAPL ch. 31) is a fourth discipline (`OmegaSub`) over the same
+  `Type`: a variable's bound is a type of any kind (`∀F<:G`, `G :: *->*`), `∀F::K` means
+  `F <: Top_K`, and `Top` is `Top_*`. Subtyping adds S-Top per kind and S-App (promotion of
+  the head of an application); the kernel rule for quantifiers is kept. `Discipline` gained
+  `check_bound`. Still no terms, lexer, parser or semantics of its own.
+- **Compilation of the System F family** (`system_f/compile.rs`): types are erased;
+  `ΛX. t` is a closure of the unit, `t [T]` is `t; unit; apply`, a package is its content,
+  `unpack` is `(λx. t2) t1`, and lists use a Scott encoding (`compile_poly`, `compile_exist`,
+  `compile_lists`). `Compile::WELL_TYPED_ONLY` limits the correctness law to well-typed
+  terms (type erasure does not preserve stuckness of ill-typed ones).
+- **Lists** (TAPL 11.11, `features/lists.rs`): `nil[T]`, `cons[T]`, `isnil[T]`, `head[T]`,
+  `tail[T]` and `List T`, covariant, in `stlc-ext` (`head`/`tail` of `nil` are stuck in
+  small step and an error in big step).
+  The same fragment is also in `system-f`, `f-sub`, `f-omega` and `f-sub-omega`
+  (`Type::List`; `type_lists_with` takes the subtyping as a function, so it runs under
+  Δ; invariant in System F, covariant in F<: and F<:ω, kind `*` in Fω).
 - **Amber rule** for subtyping between `μ` types (`Ty::subtype_in`): compare the bodies
   assuming `X <: Y`, flipping the assumptions in contravariant positions, never
   unfolding (the types stay iso-recursive).
@@ -208,7 +231,7 @@ Still open:
 
 - `nameless` is not on fragments (judged low value).
 - `org/arith.org` does not yet tangle the fragments (needs Emacs); the browser
-  notation switcher, the page for `stlc-ext`, `system-f` and `f-sub`, and the WASM build
+  notation switcher, the page for `stlc-ext`, `system-f`, `f-sub`, `f-omega` and `f-sub-omega`, and the WASM build
   were not tested in a browser.
 
 ## Left to the builder

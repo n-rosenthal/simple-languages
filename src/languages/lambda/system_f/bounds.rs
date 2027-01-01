@@ -9,6 +9,7 @@
 use crate::backbone::syntax::binders::fresh_name;
 use crate::features::poly::{BoundPolicy, PolyType, TyEnv};
 
+use super::omega::KindError;
 use super::types::Type;
 
 /// Uma disciplina de tipos para o [`Type`] de `system-f`.
@@ -17,6 +18,18 @@ pub trait Discipline: BoundPolicy<Type> + 'static {
     fn admits(ty: &Type) -> bool;
     /// O limite de `ΛX<:B` pode ser escrito?
     const BOUNDED: bool;
+    /// O que pode estar depois de `ΛX<:` ou `ΛX::` nesta disciplina.
+    fn admits_bound(_bound: &Type) -> bool {
+        true
+    }
+    /// O limite de `ΛX<:B` é um tipo bem formado nesta disciplina?
+    fn check_bound(_env: &TyEnv<Type>, _bound: &Type) -> Result<(), KindError> {
+        Ok(())
+    }
+    /// A anotação de uma λ é um tipo bem formado nesta disciplina? (Fω pede kind `*`.)
+    fn check_annotation(_env: &TyEnv<Type>, _ty: &Type) -> Result<(), KindError> {
+        Ok(())
+    }
 }
 
 /// System F: sem subtipagem. `Top` e os limites estão fora da linguagem.
@@ -36,8 +49,9 @@ impl Discipline for Invariant {
     const BOUNDED: bool = false;
     fn admits(ty: &Type) -> bool {
         match ty {
-            Type::Top => false,
+            Type::Top | Type::Kind(_) | Type::Lam(..) | Type::App(..) => false,
             Type::Bool | Type::Var(_) => true,
+            Type::List(elem) => Self::admits(elem),
             Type::Arrow(a, b) => Self::admits(a) && Self::admits(b),
             Type::Forall(_, bound, body) | Type::Exists(_, bound, body) => {
                 **bound == Type::Top && Self::admits(body)
@@ -66,6 +80,8 @@ impl Kernel {
                 Some(bound) => Self::subtype_in(env, bound, t),
                 None => false,
             },
+            // `List` é covariante
+            (Type::List(a), Type::List(b)) => Self::subtype_in(env, a, b),
             // SA-Arrow: contravariante no domínio, covariante na imagem
             (Type::Arrow(s1, s2), Type::Arrow(t1, t2)) => {
                 Self::subtype_in(env, t1, s1) && Self::subtype_in(env, s2, t2)
@@ -112,8 +128,17 @@ impl BoundPolicy<Type> for Kernel {
 
 impl Discipline for Kernel {
     const BOUNDED: bool = true;
-    fn admits(_: &Type) -> bool {
-        true
+    fn admits(ty: &Type) -> bool {
+        // os operadores de tipo e os kinds são de Fω
+        match ty {
+            Type::Kind(_) | Type::Lam(..) | Type::App(..) => false,
+            Type::Bool | Type::Top | Type::Var(_) => true,
+            Type::List(elem) => Self::admits(elem),
+            Type::Arrow(a, b) => Self::admits(a) && Self::admits(b),
+            Type::Forall(_, bound, body) | Type::Exists(_, bound, body) => {
+                Self::admits(bound) && Self::admits(body)
+            }
+        }
     }
 }
 

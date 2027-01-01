@@ -56,6 +56,14 @@ pub trait PolyType: Annotation + fmt::Display {
     /// `(X, limite, corpo)`.
     fn as_forall(&self) -> Option<(&str, &Self, &Self)>;
     /// O tipo `Top`, o limite de uma variável sem limite.
+    /// O que separa a variável do seu limite: `<:`, ou `::` quando o "limite" é um kind (Fω).
+    fn annotation_marker(&self) -> &'static str {
+        "<:"
+    }
+    /// O mesmo, em LaTeX.
+    fn latex_marker(&self) -> &'static str {
+        "<:"
+    }
     fn top() -> Self;
     fn is_top(&self) -> bool;
     /// As variáveis de tipo livres.
@@ -444,7 +452,9 @@ pub fn same_node_poly<T, A: PartialEq>(a: &Poly<T, A>, b: &Poly<T, A>) -> bool {
 pub fn fmt_poly<T: HasPoly<A>, A: PolyType>(node: &Poly<T, A>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match node {
         Poly::TyAbs { param, bound: None, body } => write!(f, "Λ{param}. {body}"),
-        Poly::TyAbs { param, bound: Some(bound), body } => write!(f, "Λ{param}<:{bound}. {body}"),
+        Poly::TyAbs { param, bound: Some(bound), body } => {
+            write!(f, "Λ{param}{}{bound}. {body}", bound.annotation_marker())
+        }
         Poly::TyApp { func, arg } => {
             // `ΛX. t` e os outros termos abertos se estenderiam sobre o `[T]`
             if func.is_open() {
@@ -462,7 +472,7 @@ pub fn latex_poly<T: HasPoly<A>, A: PolyType + crate::backbone::ToLatex>(node: &
     match node {
         Poly::TyAbs { param, bound: None, body } => format!(r"\Lambda {param}.\, {}", body.to_latex()),
         Poly::TyAbs { param, bound: Some(bound), body } => {
-            format!(r"\Lambda {param}{{<:}}{}.\, {}", bound.to_latex(), body.to_latex())
+            format!(r"\Lambda {param}{{{}}}{}.\, {}", bound.latex_marker(), bound.to_latex(), body.to_latex())
         }
         Poly::TyApp { func, arg } => {
             let func_tex = if func.is_open() {
@@ -479,7 +489,7 @@ pub fn outline_poly<T, A: PolyType>(node: &Poly<T, A>, sub: &dyn Fn(&T) -> Outli
     match node {
         Poly::TyAbs { param, bound: None, body } => Outline::new(format!("Λ{param}"), vec![sub(body)]),
         Poly::TyAbs { param, bound: Some(bound), body } => {
-            Outline::new(format!("Λ{param}<:{bound}"), vec![sub(body)])
+            Outline::new(format!("Λ{param}{}{bound}", bound.annotation_marker()), vec![sub(body)])
         }
         Poly::TyApp { func, arg } => Outline::new(format!("[{arg}]"), vec![sub(func)]),
     }
@@ -501,4 +511,39 @@ pub fn map_own_types_poly<T: HasPoly<A> + Clone, A: Clone>(node: &Poly<T, A>, f:
             Poly::TyAbs { param: param.clone(), bound: bound.as_ref().map(f), body: body.clone() }
         }
     })
+}
+
+// --- compilação -------------------------------------------------------------------------------
+
+/// Os tipos são apagados, mas `ΛX. t` continua sendo um valor que só executa quando
+/// instanciado: compila-se como uma função de um argumento que ninguém usa (o `Unit` que
+/// `t [T]` passa). `names` ganha um nome vazio, que nenhuma variável do programa tem, para que os
+/// índices de De Bruijn do corpo contem esse binder.
+///
+/// ```text
+///   ΛX. t   ⟿   closure { t }          t [T]   ⟿   t; unit; apply
+/// ```
+pub fn compile_poly<T, A, E>(
+    node: &Poly<T, A>,
+    names: &mut Vec<String>,
+    sub: &mut dyn FnMut(&T, &mut Vec<String>, &mut Vec<crate::backbone::machine::Instr>) -> Result<(), Located<E>>,
+    out: &mut Vec<crate::backbone::machine::Instr>,
+) -> Result<(), Located<E>> {
+    use crate::backbone::machine::{code, Instr};
+    match node {
+        Poly::TyAbs { body, .. } => {
+            let mut inner = Vec::new();
+            names.push(String::new());
+            let result = sub(body, names, &mut inner);
+            names.pop();
+            result.map_err(|e| e.under(0))?;
+            out.push(Instr::Closure(code(inner)));
+        }
+        Poly::TyApp { func, .. } => {
+            sub(func, names, out).map_err(|e| e.under(0))?;
+            out.push(Instr::Unit);
+            out.push(Instr::Apply);
+        }
+    }
+    Ok(())
 }

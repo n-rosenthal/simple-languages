@@ -458,3 +458,34 @@ pub fn map_own_types_exist<T: HasExist<A> + Clone, A: Clone>(node: &Exist<T, A>,
         other => other.clone(),
     })
 }
+
+// --- compilação -----------------------------------------------------------------------------
+
+/// Sem tipos, um pacote é o seu valor, e `let {X, x} = t1 in t2` é `(λx. t2) t1`: o `t1`
+/// avalia antes de `t2`, como no passo pequeno.
+///
+/// ```text
+///   {*S, t} as T   ⟿   t          let {X, x} = t1 in t2   ⟿   closure { t2 }; t1; apply
+/// ```
+pub fn compile_exist<T, A, E>(
+    node: &Exist<T, A>,
+    names: &mut Vec<String>,
+    sub: &mut dyn FnMut(&T, &mut Vec<String>, &mut Vec<crate::backbone::machine::Instr>) -> Result<(), Located<E>>,
+    out: &mut Vec<crate::backbone::machine::Instr>,
+) -> Result<(), Located<E>> {
+    use crate::backbone::machine::{code, Instr};
+    match node {
+        Exist::Pack { body, .. } => sub(body, names, out).map_err(|e| e.under(0))?,
+        Exist::Unpack { param, scrutinee, body, .. } => {
+            let mut inner = Vec::new();
+            names.push(param.clone());
+            let result = sub(body, names, &mut inner);
+            names.pop();
+            result.map_err(|e| e.under(1))?;
+            out.push(Instr::Closure(code(inner)));
+            sub(scrutinee, names, out).map_err(|e| e.under(0))?;
+            out.push(Instr::Apply);
+        }
+    }
+    Ok(())
+}

@@ -28,6 +28,8 @@ pub enum LamTokenType {
     Forall,
     /// `∃` ou `exists`
     Exists,
+    /// `::`, o kind de uma variável de tipo (Fω)
+    ColonColon,
     /// `{`
     LBrace,
     /// `}`
@@ -95,6 +97,11 @@ pub trait Grammar {
     /// `( inner )`, com as posições dos parênteses.
     fn group(open: usize, inner: Self::Out, close: usize) -> Self::Out;
 
+    /// Um identificador que começa um átomo a mais (`nil [T]`), e não uma variável.
+    fn at_named_atom(_stream: &mut TokenStream<'_>) -> bool {
+        false
+    }
+
     /// Um átomo a mais (começa por um token de [`Grammar::STARTS`]).
     fn at_extra_atom(_stream: &mut TokenStream<'_>) -> bool {
         false
@@ -154,6 +161,7 @@ pub fn atom<G: Grammar>(stream: &mut TokenStream<'_>) -> Result<G::Out, ParseErr
             Ok(G::group(open, inner, close))
         }
         Some(T::True | T::False) => Ok(G::boolean(stream.advance()?)),
+        Some(T::Identifier) if G::at_named_atom(stream) => G::extra_atom(stream),
         Some(T::Identifier) => Ok(G::variable(stream.advance()?)),
         _ if G::at_extra_atom(stream) => G::extra_atom(stream),
         _ => Err(stream.unexpected()),

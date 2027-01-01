@@ -1,9 +1,10 @@
 //! Termos de System F (TAPL, cap. 23): `Bools` + `Lambda` anotado + `Poly`.
 //!
 //! `t ::= x | λx:T. t | t t | true | false | if t then t else t | ΛX<:T. t | t [T]
-//!      | {*T, t} as T | let {X, x} = t in t`
+//!      | {*T, t} as T | let {X, x} = t in t | nil [T] | cons [T] t t | isnil [T] t | head [T] t | tail [T] t`
 //!
-//! (os dois últimos são os existenciais do cap. 24, ver [`crate::features::exist`])
+//! (`{*T, t} as T` e `let` são os existenciais do cap. 24, ver [`crate::features::exist`]; as
+//! operações de lista são o fragmento [`crate::features::lists`], com `List T` em [`Type`])
 //!
 //! (`ΛX. t` é `ΛX<:Top. t`; os limites só são aceitos pela tipagem de F<:.)
 
@@ -25,6 +26,10 @@ use crate::features::exist::{
     binder_exist, children_exist, fmt_exist, latex_exist, map_own_types_exist, outline_exist, own_types_exist,
     rebuild_exist, rename_type_binder_exist, same_node_exist, type_binder_exist, Exist, HasExist,
 };
+use crate::features::lists::{
+    children_lists, fmt_lists, latex_lists, map_own_types_lists, outline_lists, own_types_lists, rebuild_lists,
+    same_node_lists, HasLists, Lists,
+};
 use crate::features::poly::{
     children_poly, fmt_poly, latex_poly, map_own_types_poly, outline_poly, own_types_poly,
     rebuild_poly, same_node_poly, HasPoly, Poly, TypeSyntax,
@@ -45,6 +50,7 @@ pub enum Term {
     Lam(Lambda<Term, Type>),
     Poly(Poly<Term, Type>),
     Exist(Exist<Term, Type>),
+    Lst(Lists<Term, Type>),
 }
 
 impl HasBools for Term {
@@ -95,6 +101,18 @@ impl HasExist<Type> for Term {
     }
 }
 
+impl HasLists<Type> for Term {
+    fn from_lists(node: Lists<Self, Type>) -> Self {
+        Self::Lst(node)
+    }
+    fn as_lists(&self) -> Option<&Lists<Self, Type>> {
+        match self {
+            Self::Lst(node) => Some(node),
+            _ => None,
+        }
+    }
+}
+
 impl FamilyTerm for Term {
     /// Valores: `true`, `false`, `λx:T. t`, `ΛX. t` e um pacote de valor.
     fn is_value(&self) -> bool {
@@ -104,10 +122,12 @@ impl FamilyTerm for Term {
                 | Term::Lam(Lambda::Abs { .. })
                 | Term::Poly(Poly::TyAbs { .. })
         ) || matches!(self, Term::Exist(Exist::Pack { body, .. }) if body.is_value())
+            || matches!(self, Term::Lst(Lists::Nil { .. }))
+            || matches!(self, Term::Lst(Lists::Cons { head, tail, .. }) if head.is_value() && tail.is_value())
     }
 
     fn is_atom(&self) -> bool {
-        matches!(self, Term::Lam(Lambda::Var(_)) | Term::Bool(Bools::True | Bools::False))
+        matches!(self, Term::Lam(Lambda::Var(_)) | Term::Bool(Bools::True | Bools::False) | Term::Lst(Lists::Nil { .. }))
     }
 
     /// `λ`, `Λ`, `if`, `let` e `as T` se estendem o mais à direita possível.
@@ -173,6 +193,31 @@ impl Term {
         })
     }
 
+    /// `nil [T]`
+    pub fn nil(elem: Type) -> Self {
+        Self::Lst(Lists::Nil { elem })
+    }
+
+    /// `cons [T] h t`
+    pub fn cons(elem: Type, head: Term, tail: Term) -> Self {
+        Self::Lst(Lists::Cons { elem, head: Box::new(head), tail: Box::new(tail) })
+    }
+
+    /// `isnil [T] t`
+    pub fn isnil(elem: Type, list: Term) -> Self {
+        Self::Lst(Lists::IsNil { elem, list: Box::new(list) })
+    }
+
+    /// `head [T] t`
+    pub fn head(elem: Type, list: Term) -> Self {
+        Self::Lst(Lists::Head { elem, list: Box::new(list) })
+    }
+
+    /// `tail [T] t`
+    pub fn tail(elem: Type, list: Term) -> Self {
+        Self::Lst(Lists::Tail { elem, list: Box::new(list) })
+    }
+
     pub fn is_value(&self) -> bool {
         FamilyTerm::is_value(self)
     }
@@ -201,6 +246,7 @@ impl Term {
             Term::Lam(node) => outline_lambda(node, &|t: &Term| t.outline()),
             Term::Poly(node) => outline_poly(node, &|t: &Term| t.outline()),
             Term::Exist(node) => outline_exist(node, &|t: &Term| t.outline()),
+            Term::Lst(node) => outline_lists(node, &|t: &Term| t.outline()),
         }
     }
 }
@@ -223,6 +269,7 @@ impl Syntax for Term {
             Term::Lam(node) => children_lambda(node),
             Term::Poly(node) => children_poly(node),
             Term::Exist(node) => children_exist(node),
+            Term::Lst(node) => children_lists(node),
         }
     }
 
@@ -242,6 +289,7 @@ impl Syntax for Term {
             Term::Lam(node) => rebuild_lambda(node, binder, children),
             Term::Poly(node) => rebuild_poly(node, children),
             Term::Exist(node) => rebuild_exist(node, binder, children),
+            Term::Lst(node) => rebuild_lists(node, children),
         }
     }
 
@@ -251,6 +299,7 @@ impl Syntax for Term {
             (Term::Lam(a), Term::Lam(b)) => same_node_lambda(a, b),
             (Term::Poly(a), Term::Poly(b)) => same_node_poly(a, b),
             (Term::Exist(a), Term::Exist(b)) => same_node_exist(a, b),
+            (Term::Lst(a), Term::Lst(b)) => same_node_lists(a, b),
             _ => false,
         }
     }
@@ -262,6 +311,7 @@ impl TypeSyntax<Type> for Term {
             Term::Lam(Lambda::Abs { ann, .. }) => vec![ann],
             Term::Poly(node) => own_types_poly(node),
             Term::Exist(node) => own_types_exist(node),
+            Term::Lst(node) => own_types_lists(node),
             _ => vec![],
         }
     }
@@ -288,6 +338,7 @@ impl TypeSyntax<Type> for Term {
             }
             Term::Poly(node) => map_own_types_poly(node, f),
             Term::Exist(node) => map_own_types_exist(node, f),
+            Term::Lst(node) => map_own_types_lists(node, f),
             other => other.clone(),
         }
     }
@@ -306,6 +357,7 @@ impl fmt::Display for Term {
             Term::Lam(node) => fmt_lambda(node, f),
             Term::Poly(node) => fmt_poly(node, f),
             Term::Exist(node) => fmt_exist(node, f),
+            Term::Lst(node) => fmt_lists(node, f),
         }
     }
 }
@@ -317,6 +369,7 @@ impl ToLatex for Term {
             Term::Lam(node) => latex_lambda(node),
             Term::Poly(node) => latex_poly(node),
             Term::Exist(node) => latex_exist(node),
+            Term::Lst(node) => latex_lists(node),
         }
     }
 }

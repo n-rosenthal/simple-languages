@@ -228,7 +228,8 @@ pub fn law_violations<L: Language>(term: &L::Term) -> Vec<&'static str> {
         );
         check("preservation", preservation::<L::Typing, L::Small>(term));
     }
-    if caps.compile && caps.big_step {
+    let may_compile = !<L::Compiler as Compile>::WELL_TYPED_ONLY || L::Typing::is_well_typed(term);
+    if caps.compile && caps.big_step && may_compile {
         check(
             "compilation is correct",
             compilation_is_correct::<L::Compiler, L::Big>(term),

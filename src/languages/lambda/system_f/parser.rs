@@ -2,14 +2,15 @@
 //!
 //! ```text
 //! term        ::= atom ( atom | "[" type "]" )*        (esquerda: `f [T] x` é `(f [T]) x`)
-//! atom        ::= IDENT | "true" | "false" | "(" term ")" | abstraction | tyabs | conditional | pack | unpack
+//! atom        ::= IDENT | list | "true" | "false" | "(" term ")" | abstraction | tyabs | conditional | pack | unpack
+//! list        ::= ("nil" | "cons" | "isnil" | "head" | "tail") "[" type "]" atom*   (`cons` leva dois operandos, `nil` nenhum)
 //! abstraction ::= "λ" IDENT ":" type "." term
 //! tyabs       ::= "Λ" IDENT ("<:" type)? "." term                    (o corpo vai o mais à direita possível)
 //! conditional ::= "if" term "then" term "else" term
 //! pack        ::= "{" "*" type "," term "}" "as" type            (o tipo vai o mais à direita possível)
 //! unpack      ::= "let" "{" IDENT "," IDENT "}" "=" term "in" term
 //! type        ::= ("∀" | "∃") IDENT ("<:" type)? "." type | atype ("->" type)?
-//! atype       ::= IDENT | "(" type ")"
+//! atype       ::= IDENT | "(" type ")"           (`List T` é o tipo das listas)
 //! ```
 //!
 //! Um identificador de tipo é uma variável de tipo, exceto `Bool` e `Top`.
@@ -17,6 +18,7 @@
 use crate::backbone::syntax::frontend::{delimited, parse_complete};
 use crate::backbone::Parser;
 
+use super::kinds::Kind;
 use super::terms::Term;
 use super::token::{SfToken, SfTokenType};
 use super::types::Type;
@@ -72,10 +74,27 @@ impl Grammar for Build {
         inner
     }
 
+    fn at_named_atom(stream: &mut TokenStream<'_>) -> bool {
+        SfParser::at_list_operation(stream).is_some()
+    }
     fn at_extra_atom(stream: &mut TokenStream<'_>) -> bool {
         stream.at_any(&[T::BigLambda, T::LBrace, T::Let])
     }
     fn extra_atom(stream: &mut TokenStream<'_>) -> Result<Term, ParseError> {
+        if let Some(operation) = SfParser::at_list_operation(stream) {
+            let elem = SfParser::parse_list_head(stream)?;
+            let mut operand = || syntax::atom::<Self>(stream);
+            return Ok(match operation {
+                "nil" => Term::nil(elem),
+                "cons" => {
+                    let head = operand()?;
+                    Term::cons(elem, head, operand()?)
+                }
+                "isnil" => Term::isnil(elem, operand()?),
+                "head" => Term::head(elem, operand()?),
+                _ => Term::tail(elem, operand()?),
+            });
+        }
         match stream.peek_kind() {
             Some(T::LBrace) => {
                 let (witness, body) = SfParser::parse_package(stream, syntax::term::<Self>)?;
@@ -116,14 +135,62 @@ impl Grammar for Build {
 
 pub struct SfParser;
 
+/// As operações de lista: um desses nomes seguido de `[` é a operação, e não uma variável.
+pub(super) const LIST_OPERATIONS: [&str; 5] = ["nil", "cons", "isnil", "head", "tail"];
+
 impl SfParser {
-    /// ("<:" type)?
-    pub(super) fn parse_bound(stream: &mut TokenStream<'_>) -> Result<Option<Type>, ParseError> {
-        if stream.peek_kind() == Some(T::Subtype) {
-            stream.advance()?;
-            return Ok(Some(Self::parse_type(stream)?));
+    /// O próximo token é `nil`, `cons`, `isnil`, `head` ou `tail` seguido de `[`?
+    pub(super) fn at_list_operation(stream: &TokenStream<'_>) -> Option<&'static str> {
+        let word = stream.peek().filter(|t| t.kind == T::Identifier)?;
+        if stream.peek_nth(1).map(|t| t.kind) != Some(T::LBracket) {
+            return None;
         }
-        Ok(None)
+        LIST_OPERATIONS.iter().copied().find(|name| *name == word.lexeme)
+    }
+
+    /// `op "[" type "]"`: devolve o tipo dos elementos.
+    pub(super) fn parse_list_head(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
+        stream.expect(T::Identifier)?;
+        stream.expect(T::LBracket)?;
+        let elem = Self::parse_type(stream)?;
+        stream.expect(T::RBracket)?;
+        Ok(elem)
+    }
+
+    /// ("<:" type | "::" kind)?   (o kind `*` é o padrão, o mesmo que não escrever nada)
+    pub(super) fn parse_bound(stream: &mut TokenStream<'_>) -> Result<Option<Type>, ParseError> {
+        match stream.peek_kind() {
+            Some(T::Subtype) => {
+                stream.advance()?;
+                Ok(Some(Self::parse_type(stream)?))
+            }
+            Some(T::ColonColon) => {
+                stream.advance()?;
+                // `::*` é o kind padrão: o mesmo que não escrever nada
+                Ok(match Self::parse_kind(stream)? {
+                    Kind::Star => None,
+                    other => Some(Type::Kind(other)),
+                })
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// kind ::= katom ("->" kind)?      katom ::= "*" | "(" kind ")"
+    pub(super) fn parse_kind(stream: &mut TokenStream<'_>) -> Result<Kind, ParseError> {
+        let from = match stream.peek_kind() {
+            Some(T::Star) => {
+                stream.advance()?;
+                Kind::Star
+            }
+            Some(T::LParen) => delimited(stream, T::LParen, T::RParen, Self::parse_kind)?,
+            _ => return Err(stream.unexpected()),
+        };
+        if stream.peek_kind() == Some(T::Arrow) {
+            stream.advance()?;
+            return Ok(Kind::arrow(from, Self::parse_kind(stream)?));
+        }
+        Ok(from)
     }
 
     /// "{" "*" type "," term "}"  (a testemunha e o valor de um pacote)
@@ -152,7 +219,8 @@ impl SfParser {
         Ok((ty_param.lexeme, param.lexeme))
     }
 
-    /// type ::= ("∀" | "∃") IDENT ("<:" type)? "." type | atype ("->" type)?
+    /// type ::= ("∀" | "∃") IDENT bound? "." type | "λ" IDENT ("::" kind)? "." type
+    ///        | apptype ("->" type)?       apptype ::= atype atype*
     pub(super) fn parse_type(stream: &mut TokenStream<'_>) -> Result<Type, ParseError> {
         if let Some(quantifier @ (T::Forall | T::Exists)) = stream.peek_kind() {
             stream.advance()?;
@@ -166,7 +234,25 @@ impl SfParser {
                 Type::exists_bounded(param.lexeme, bound, body)
             });
         }
-        let from = Self::parse_atomic_type(stream)?;
+        if stream.peek_kind() == Some(T::Lambda) {
+            // um operador de tipo (Fω)
+            stream.advance()?;
+            let param = stream.expect(T::Identifier)?;
+            let bound = Self::parse_bound(stream)?.unwrap_or(Type::Top);
+            stream.expect(T::Dot)?;
+            let body = Self::parse_type(stream)?;
+            return Ok(Type::Lam(param.lexeme, Box::new(bound), Box::new(body)));
+        }
+        let mut from = Self::parse_atomic_type(stream)?;
+        // a aplicação de operadores (`F Bool`) associa à esquerda
+        while stream.at_any(&[T::Identifier, T::LParen]) {
+            let argument = Self::parse_atomic_type(stream)?;
+            // `List T` é o tipo das listas; `List` sozinho é só um nome
+            from = match &from {
+                Type::Var(name) if name == "List" => Type::list(argument),
+                _ => Type::app(from, argument),
+            };
+        }
         if stream.peek_kind() == Some(T::Arrow) {
             stream.advance()?;
             return Ok(Type::arrow(from, Self::parse_type(stream)?));

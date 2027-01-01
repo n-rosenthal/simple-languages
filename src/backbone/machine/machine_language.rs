@@ -554,6 +554,11 @@ pub trait Compile {
     /// A linguagem compila para a máquina? Falso em [`NoCompile`].
     const AVAILABLE: bool = true;
 
+    /// A compilação apaga tipos de modo que só é correta para termos bem tipados (o teorema da
+    /// apagação de tipos): um termo mal tipado pode travar na semântica e andar na máquina, como
+    /// `(λx:Bool. x) [Bool]`. Com `true`, a lei [`compilation_is_correct`] só vale para eles.
+    const WELL_TYPED_ONLY: bool = false;
+
     type Source;
     /// O tipo de valor da semântica natural da linguagem.
     type Value;

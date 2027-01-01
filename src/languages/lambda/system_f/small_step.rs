@@ -7,7 +7,7 @@
 //! ```
 //!
 //! e, para os existenciais (cap. 24), `E-Pack`, `E-Unpack` e `E-UnpackPack`
-//! (ver [`crate::features::exist`]).
+//! (ver [`crate::features::exist`]) e as das listas (ver [`crate::features::lists`]).
 //!
 //! Os valores são `true`, `false`, `λx:T. t`, `ΛX. t` e os pacotes de valores: não se reduz sob `Λ`.
 
@@ -16,13 +16,14 @@ use crate::backbone::semantics::{Step, Transition};
 use crate::features::bools::{step_bools, BoolStepRule};
 use crate::features::lambda::{step_lambda, ByValueRule, Strategy};
 use crate::features::exist::{step_exist, ExistStepRule};
+use crate::features::lists::{step_lists, ListStepRule};
 use crate::features::poly::{step_poly, PolyStepRule};
 
 use super::terms::Term;
 
 // as regras são as dos fragmentos, compostas
 crate::compose_rules! {
-    pub enum StepRule { Bool(BoolStepRule), Lam(ByValueRule), Poly(PolyStepRule), Exist(ExistStepRule) }
+    pub enum StepRule { Bool(BoolStepRule), Lam(ByValueRule), Poly(PolyStepRule), Exist(ExistStepRule), List(ListStepRule) }
 }
 
 pub struct SystemFSmallStep;
@@ -45,6 +46,10 @@ impl SystemFSmallStep {
             }
             Term::Exist(node) => {
                 let (rule, next, path) = step_exist(node, &mut sub)?;
+                Some((rule.into(), next, path))
+            }
+            Term::Lst(node) => {
+                let (rule, next, path) = step_lists(node, &mut sub)?;
                 Some((rule.into(), next, path))
             }
         }

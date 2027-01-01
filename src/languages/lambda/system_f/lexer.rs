@@ -36,6 +36,7 @@ const SPEC: LexSpec<SfTokenType> = LexSpec {
         ("\\", T::Lambda),
         (".", T::Dot),
         ("<:", T::Subtype),
+        ("::", T::ColonColon),
         (":", T::Colon),
         ("->", T::Arrow),
         ("(", T::LParen),

@@ -39,11 +39,29 @@ impl Grammar for Spans {
         inner.grouped(open, close)
     }
 
+    fn at_named_atom(stream: &mut TokenStream<'_>) -> bool {
+        SfParser::at_list_operation(stream).is_some()
+    }
     fn at_extra_atom(stream: &mut TokenStream<'_>) -> bool {
         stream.at_any(&[T::BigLambda, T::LBrace, T::Let])
     }
     fn extra_atom(stream: &mut TokenStream<'_>) -> Result<SpanTree, ParseError> {
         let first = stream.peek().map(|token| token.span.start).unwrap_or(0);
+        if let Some(operation) = SfParser::at_list_operation(stream) {
+            SfParser::parse_list_head(stream)?;
+            let count = match operation {
+                "nil" => 0,
+                "cons" => 2,
+                _ => 1,
+            };
+            let mut operands = vec![];
+            for _ in 0..count {
+                operands.push(syntax::atom::<Self>(stream)?);
+            }
+            // `op [T] a b`: um filho por operando, e o span vai até o fim do último
+            let end = stream.previous().map_or(first, |token| token.span.end);
+            return Ok(SpanTree::new(Span::new(first, end), operands));
+        }
         match stream.peek_kind() {
             Some(T::LBrace) => {
                 let (_, body) = SfParser::parse_package(stream, syntax::term::<Self>)?;
@@ -99,18 +117,23 @@ struct Open {
 
 fn in_type(tokens: &[crate::backbone::syntax::frontend::Token<T>], i: usize) -> bool {
     let mut stack: Vec<Open> = Vec::new();
-    for token in &tokens[..i] {
+    for (k, token) in tokens[..i].iter().enumerate() {
         match token.kind {
             T::Colon => stack.push(Open { close: None, foralls: 0 }),
             T::Subtype => stack.push(Open { close: Some(T::Subtype), foralls: 0 }),
             T::LBracket => stack.push(Open { close: Some(T::RBracket), foralls: 0 }),
-            T::Star => stack.push(Open { close: Some(T::Comma), foralls: 0 }),
+            // `{*T,`: a testemunha de um pacote; um `*` em outro lugar é o kind `*`
+            T::Star if k > 0 && tokens[k - 1].kind == T::LBrace => {
+                stack.push(Open { close: Some(T::Comma), foralls: 0 })
+            }
+            T::ColonColon => stack.push(Open { close: Some(T::Dot), foralls: 0 }),
             T::Comma => {
                 if stack.last().is_some_and(|top| top.close == Some(T::Comma)) {
                     stack.pop();
                 }
             }
-            T::Forall | T::Exists => {
+            // `λ` dentro de um tipo é um operador de tipo (Fω), com o seu próprio ponto
+            T::Forall | T::Exists | T::Lambda => {
                 if let Some(top) = stack.last_mut() {
                     top.foralls += 1;
                 }
@@ -126,7 +149,7 @@ fn in_type(tokens: &[crate::backbone::syntax::frontend::Token<T>], i: usize) -> 
                 Some(_) => {
                     let closed = stack.pop();
                     // o ponto que fecha um limite é o do `∀X<:B.` de fora, se houver
-                    if closed.is_some_and(|open| open.close == Some(T::Subtype)) {
+                    if closed.is_some_and(|open| matches!(open.close, Some(T::Subtype | T::Dot))) {
                         if let Some(outer) = stack.last_mut() {
                             outer.foralls = outer.foralls.saturating_sub(1);
                         }
@@ -163,6 +186,7 @@ pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
             | T::RBrace
             | T::Comma
             | T::Star
+            | T::ColonColon
             | T::Equals => C::Punct,
             T::Subtype => C::Operator,
             T::Arrow => C::Operator,
@@ -177,6 +201,14 @@ pub fn highlights(source: &str) -> Option<Vec<Highlight>> {
             // `let {X, x} = …`: os dois nomes que o `unpack` liga
             T::Identifier if i >= 2 && tokens[i - 1].kind == T::LBrace && tokens[i - 2].kind == T::Let => C::Param,
             T::Identifier if i >= 4 && tokens[i - 1].kind == T::Comma && tokens[i - 4].kind == T::Let => C::Param,
+            // `nil [T]`, `cons [T] …`: a operação de lista é uma palavra-chave
+            T::Identifier
+                if tokens.get(i + 1).is_some_and(|next| next.kind == T::LBracket)
+                    && super::parser::LIST_OPERATIONS.contains(&tokens[i].lexeme.as_str())
+                    && !in_type(tokens, i) =>
+            {
+                C::Keyword
+            }
             T::Identifier if in_type(tokens, i) => C::Type,
             T::Identifier => C::Variable,
         }

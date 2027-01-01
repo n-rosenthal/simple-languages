@@ -3,7 +3,6 @@
 use crate::backbone::runtime::language::{AxisValue, Example, Language, Syntax};
 use crate::backbone::semantics::substitution::NamedDefinitions;
 use crate::backbone::syntax::frontend::{parse_source, FrontendError};
-use crate::backbone::machine::NoCompile;
 
 use super::big_step::SystemFBigStep;
 use super::lexer::{LexError, SfLexer};
@@ -51,6 +50,10 @@ const EXAMPLES: &[Example] = &[
     Example { title: "Aplicar um booleano a um tipo (trava)", source: "true [Bool]" },
     Example { title: "O tipo abstrato não escapa do unpack", source: "let {X, x} = ({*Bool, true} as ∃X. X) in x" },
     Example { title: "O pacote não cumpre o seu tipo", source: "{*Bool, λb:Bool. b} as ∃X. X" },
+    Example { title: "Uma lista de booleanos e o seu primeiro elemento", source: "head [Bool] (cons [Bool] true (cons [Bool] false nil [Bool]))" },
+    Example { title: "Listas polimórficas: o singleton", source: "(ΛX. λx:X. cons [X] x nil [X]) [Bool] true" },
+    Example { title: "head de uma lista vazia trava", source: "head [Bool] nil [Bool]" },
+    Example { title: "A cabeça com o tipo errado", source: "cons [Bool] (λb:Bool. b) nil [Bool]" },
 ];
 
 const SYNTAX: &[Syntax] = &[
@@ -68,6 +71,11 @@ const SYNTAX: &[Syntax] = &[
             r"t\ [T]",
             r"\{{*}T,\, t\}\ \mathsf{as}\ T",
             r"\mathsf{let}\ \{X, x\} = t_1\ \mathsf{in}\ t_2",
+            r"\mathsf{nil}[T]",
+            r"\mathsf{cons}[T]\ t_1\ t_2",
+            r"\mathsf{isnil}[T]\ t",
+            r"\mathsf{head}[T]\ t",
+            r"\mathsf{tail}[T]\ t",
         ],
     },
     Syntax {
@@ -79,12 +87,14 @@ const SYNTAX: &[Syntax] = &[
             r"\lambda x{:}T.\, t",
             r"\Lambda X.\, t",
             r"\{{*}T,\, v\}\ \mathsf{as}\ T",
+            r"\mathsf{nil}[T]",
+            r"\mathsf{cons}[T]\ v_1\ v_2",
         ],
     },
     Syntax {
         title: "tipos",
         meta: "T",
-        productions: &[r"X", r"\mathsf{Bool}", r"T_1 \to T_2", r"\forall X.\, T", r"\exists X.\, T"],
+        productions: &[r"X", r"\mathsf{Bool}", r"T_1 \to T_2", r"\forall X.\, T", r"\exists X.\, T", r"\mathsf{List}\ T"],
     },
     Syntax {
         title: "contextos",
@@ -114,7 +124,7 @@ impl Language for SystemF {
     type Typing = SystemFTyping;
     type Small = SystemFSmallStep;
     type Big = SystemFBigStep;
-    type Compiler = NoCompile<Term, Term>;
+    type Compiler = crate::languages::lambda::system_f::compile::SystemFCompiler;
 
     type Definitions = NamedDefinitions;
 

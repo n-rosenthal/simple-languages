@@ -6,13 +6,20 @@ pub mod token;
 pub mod lexer;
 pub mod types;
 pub mod bounds;
+pub mod kinds;
+pub mod omega;
+pub mod omega_sub;
 pub mod terms;
 pub mod parser;
 pub mod spans;
 pub mod typing;
+pub mod compile;
 pub mod small_step;
 pub mod big_step;
 pub mod language;
+
+#[cfg(test)]
+mod list_tests;
 
 pub use language::{SyntaxError, SystemF};
 pub use terms::Term;

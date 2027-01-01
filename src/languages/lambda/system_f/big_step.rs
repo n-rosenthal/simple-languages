@@ -15,6 +15,7 @@ use crate::features::bools::{eval_bools, BoolEvalRule, Bools};
 use crate::features::core::{EvalError as CoreEvalError, ValueRule};
 use crate::features::lambda::{eval_lambda, LamEvalRule, LambdaEvalError};
 use crate::features::exist::{eval_exist, ExistEvalError, ExistEvalRule};
+use crate::features::lists::{eval_lists, ListEvalError, ListEvalRule};
 use crate::features::poly::{eval_poly, PolyEvalError, PolyEvalRule};
 
 use super::terms::Term;
@@ -23,7 +24,7 @@ use super::terms::Term;
 pub const MAX_DEPTH: usize = 200;
 
 crate::compose_rules! {
-    pub enum EvalRule { Value(ValueRule), Bool(BoolEvalRule), Lam(LamEvalRule), Poly(PolyEvalRule), Exist(ExistEvalRule) }
+    pub enum EvalRule { Value(ValueRule), Bool(BoolEvalRule), Lam(LamEvalRule), Poly(PolyEvalRule), Exist(ExistEvalRule), List(ListEvalRule) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub enum EvalError {
     NotATypeAbstraction { found: Term },
     NotAPackage { found: Term },
     InvalidCondition { found: Term },
+    /// `isnil`, `head` e `tail` de um valor que não é lista, ou `head`/`tail` da lista vazia.
+    List(ListEvalError<Term>),
     TooDeep { limit: usize },
 }
 
@@ -46,6 +49,7 @@ impl fmt::Display for EvalError {
             }
             Self::NotAPackage { found } => write!(f, "cannot open `{found}`: not a package"),
             Self::InvalidCondition { found } => write!(f, "if condition must be a Bool, found `{found}`"),
+            Self::List(error) => write!(f, "{error}"),
             Self::TooDeep { limit } => {
                 write!(f, "evaluation exceeded the depth limit of {limit} (diverges?)")
             }
@@ -76,6 +80,7 @@ impl SystemFBigStep {
             Term::Lam(node) => eval_lambda(term, node, true, &mut sub),
             Term::Poly(node) => eval_poly(term, node, &mut sub),
             Term::Exist(node) => eval_exist(term, node, &mut sub),
+            Term::Lst(node) => eval_lists(term, node, &mut sub),
         }
     }
 }
@@ -111,6 +116,12 @@ impl From<ExistEvalError<Term>> for EvalError {
     fn from(error: ExistEvalError<Term>) -> Self {
         let ExistEvalError::NotAPackage { found } = error;
         Self::NotAPackage { found }
+    }
+}
+
+impl From<ListEvalError<Term>> for EvalError {
+    fn from(error: ListEvalError<Term>) -> Self {
+        Self::List(error)
     }
 }
 

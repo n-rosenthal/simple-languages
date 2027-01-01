@@ -360,6 +360,24 @@ where
     R: Rule + From<ListTypingRule>,
     E: From<ListTypeError<Ty>>,
 {
+    type_lists_with(term, ctx, node, sub, &|a: &Ty, b: &Ty| a.is_subtype_of(b))
+}
+
+/// [`type_lists`] com a subtipagem da linguagem (`subtype`), que pode depender de um
+/// ambiente de tipos, como o Δ de F<:.
+pub fn type_lists_with<T, Ty, R, E>(
+    term: &T,
+    ctx: &Context<Ty>,
+    node: &Lists<T, Ty>,
+    sub: &mut dyn FnMut(&Context<Ty>, &T) -> Result<TypingDer<T, Ty, R>, Located<E>>,
+    subtype: &dyn Fn(&Ty, &Ty) -> bool,
+) -> Result<TypingDer<T, Ty, R>, Located<E>>
+where
+    T: HasLists<Ty>,
+    Ty: ListType + BoolType,
+    R: Rule + From<ListTypingRule>,
+    E: From<ListTypeError<Ty>>,
+{
     let judgement = |ty| Typed::new(ctx.clone(), term.clone(), ty);
     let elem = elem_of(node).clone();
     let list_of = Ty::list(elem.clone());
@@ -367,12 +385,12 @@ where
         Lists::Nil { .. } => Ok(Derivation::axiom(judgement(list_of), ListTypingRule::Nil.into())),
         Lists::Cons { head, tail, .. } => {
             let head = sub(ctx, head).map_err(|e| e.under(0))?;
-            if !head.conclusion.ty.is_subtype_of(&elem) {
+            if !subtype(&head.conclusion.ty, &elem) {
                 let found = head.conclusion.ty.clone();
                 return Err(Located::at(ListTypeError::ConsHead { elem, found }.into(), vec![0]));
             }
             let tail = sub(ctx, tail).map_err(|e| e.under(1))?;
-            if !tail.conclusion.ty.is_subtype_of(&list_of) {
+            if !subtype(&tail.conclusion.ty, &list_of) {
                 let found = tail.conclusion.ty.clone();
                 return Err(Located::at(ListTypeError::ConsTail { elem, found }.into(), vec![1]));
             }
@@ -385,13 +403,30 @@ where
                 _ => ("tail", ListTypingRule::Tail, list_of.clone()),
             };
             let inner = sub(ctx, list).map_err(|e| e.under(0))?;
-            if !inner.conclusion.ty.is_subtype_of(&list_of) {
+            if !subtype(&inner.conclusion.ty, &list_of) {
                 let found = inner.conclusion.ty.clone();
                 return Err(Located::at(ListTypeError::ExpectedList { operator, elem, found }.into(), vec![0]));
             }
             Ok(Derivation::node(judgement(ty), rule.into(), vec![inner]))
         }
     }
+}
+
+/// A anotação de um nó (o tipo dos elementos).
+pub fn own_types_lists<T, A>(node: &Lists<T, A>) -> Vec<&A> {
+    vec![elem_of(node)]
+}
+
+/// O nó com o tipo dos elementos trocado por `f(tipo)`; os filhos ficam como estão.
+pub fn map_own_types_lists<T: HasLists<A> + Clone, A: Clone>(node: &Lists<T, A>, f: &dyn Fn(&A) -> A) -> T {
+    let elem = f(elem_of(node));
+    T::from_lists(match node {
+        Lists::Nil { .. } => Lists::Nil { elem },
+        Lists::Cons { head, tail, .. } => Lists::Cons { elem, head: head.clone(), tail: tail.clone() },
+        Lists::IsNil { list, .. } => Lists::IsNil { elem, list: list.clone() },
+        Lists::Head { list, .. } => Lists::Head { elem, list: list.clone() },
+        Lists::Tail { list, .. } => Lists::Tail { elem, list: list.clone() },
+    })
 }
 
 // --- impressão, AST ------------------------------------------------------------
@@ -434,4 +469,59 @@ pub fn outline_lists<T, A: fmt::Display>(node: &Lists<T, A>, sub: &dyn Fn(&T) ->
         Lists::Head { elem, list } => Outline::new(format!("head [{elem}]"), vec![sub(list)]),
         Lists::Tail { elem, list } => Outline::new(format!("tail [{elem}]"), vec![sub(list)]),
     }
+}
+
+// --- compilação ------------------------------------------------------------------------------
+
+/// A máquina não tem listas, então uma lista é a sua codificação de Scott, com o caso de `nil`
+/// atrás de um `unit` para que só corra quando usado:
+///
+/// ```text
+///   nil          =  λn. λc. n unit
+///   cons h t     =  λn. λc. c h t                  (h e t já avaliados)
+///   isnil l      =  l (λ_. true) (λh. λt. false)
+///   head l       =  l (λ_. stuck) (λh. λt. h)      tail l  =  l (λ_. stuck) (λh. λt. t)
+/// ```
+///
+/// em que `stuck` é `unit unit`, que trava: `head` e `tail` de `nil` não têm valor, como na
+/// semântica. Os tipos dos elementos são apagados.
+pub fn compile_lists<T, A, E>(
+    node: &Lists<T, A>,
+    names: &mut Vec<String>,
+    sub: &mut dyn FnMut(&T, &mut Vec<String>, &mut Vec<crate::backbone::machine::Instr>) -> Result<(), Located<E>>,
+    out: &mut Vec<crate::backbone::machine::Instr>,
+) -> Result<(), Located<E>> {
+    use crate::backbone::machine::{code, Instr};
+    let closure = |body: Vec<Instr>| Instr::Closure(code(body));
+    // `λa. λb. body`
+    let curried = |body: Vec<Instr>| closure(vec![closure(body)]);
+    match node {
+        Lists::Nil { .. } => {
+            // n = Access(1) sob `λn. λc.`
+            out.push(curried(vec![Instr::Access(1), Instr::Unit, Instr::Apply]));
+        }
+        Lists::Cons { head, tail, .. } => {
+            // (λh. λt. λn. λc. c h t) head tail: sob os quatro binders, c=0, n=1, t=2, h=3
+            let body = vec![Instr::Access(0), Instr::Access(3), Instr::Apply, Instr::Access(2), Instr::Apply];
+            out.push(closure(vec![closure(vec![curried(body)])]));
+            sub(head, names, out).map_err(|e| e.under(0))?;
+            out.push(Instr::Apply);
+            sub(tail, names, out).map_err(|e| e.under(1))?;
+            out.push(Instr::Apply);
+        }
+        Lists::IsNil { list, .. } | Lists::Head { list, .. } | Lists::Tail { list, .. } => {
+            sub(list, names, out).map_err(|e| e.under(0))?;
+            let (on_nil, on_cons) = match node {
+                Lists::IsNil { .. } => (vec![Instr::Bool(true)], curried(vec![Instr::Bool(false)])),
+                // `λh. λt. h` e `λh. λt. t`
+                Lists::Head { .. } => (vec![Instr::Unit, Instr::Unit, Instr::Apply], curried(vec![Instr::Access(1)])),
+                _ => (vec![Instr::Unit, Instr::Unit, Instr::Apply], curried(vec![Instr::Access(0)])),
+            };
+            out.push(closure(on_nil));
+            out.push(Instr::Apply);
+            out.push(on_cons);
+            out.push(Instr::Apply);
+        }
+    }
+    Ok(())
 }

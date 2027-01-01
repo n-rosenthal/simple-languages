@@ -1,5 +1,6 @@
 //! Os tipos de System F (TAPL, cap. 23) e de F<: (cap. 26):
-//! `T ::= X | Bool | Top | T → T | ∀X<:T. T`.
+//! `T ::= X | Bool | Top | T → T | ∀X<:T. T | ∃X<:T. T`, e, para Fω (cap. 29),
+//! os operadores de tipo `λX::K. T` e `T T`.
 //!
 //! Um só tipo serve às duas linguagens. `∀X. T` é `∀X<:Top. T`; em System F não
 //! há subtipagem e `Top` nem os limites aparecem (a tipagem os recusa, ver
@@ -12,10 +13,12 @@ use crate::backbone::syntax::binders::fresh_name;
 use crate::backbone::ToLatex;
 use crate::features::lambda::{Annotation, ArrowType};
 use crate::features::exist::ExistType;
+use crate::features::lists::ListType;
 use crate::features::poly::PolyType;
 use crate::features::types::{BoolType, Subtyping};
 
 use super::bounds::Kernel;
+use super::kinds::Kind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
@@ -29,6 +32,15 @@ pub enum Type {
     Forall(String, Box<Type>, Box<Type>),
     /// `∃X<:B. T` (o limite `B` é `Top` em `∃X. T`)
     Exists(String, Box<Type>, Box<Type>),
+    /// Fω: `λX::K. T`, um operador de tipo. O kind `K` ocupa o lugar do limite, como
+    /// [`Type::Kind`]; `Top` é o kind `*`.
+    Lam(String, Box<Type>, Box<Type>),
+    /// Fω: a aplicação de operadores, `T1 T2`.
+    App(Box<Type>, Box<Type>),
+    /// `List T` (TAPL 11.11), covariante.
+    List(Box<Type>),
+    /// Fω: um kind no lugar do limite de uma variável de tipo. Nunca é o tipo de um termo.
+    Kind(Kind),
 }
 
 /// Os dois quantificadores de [`Type`] se comportam do mesmo modo diante das
@@ -37,6 +49,8 @@ pub enum Type {
 pub enum Quantifier {
     Forall,
     Exists,
+    /// o `λ` dos operadores de tipo de Fω
+    Lambda,
 }
 
 impl Quantifier {
@@ -44,12 +58,14 @@ impl Quantifier {
         match self {
             Self::Forall => "∀",
             Self::Exists => "∃",
+            Self::Lambda => "λ",
         }
     }
     fn latex(self) -> &'static str {
         match self {
             Self::Forall => r"\forall",
             Self::Exists => r"\exists",
+            Self::Lambda => r"\lambda",
         }
     }
 }
@@ -64,6 +80,11 @@ impl Type {
             "Top" => Self::Top,
             _ => Self::Var(name),
         }
+    }
+
+    /// `List T`
+    pub fn list(elem: Type) -> Self {
+        Self::List(Box::new(elem))
     }
 
     pub fn arrow(from: Type, to: Type) -> Self {
@@ -95,6 +116,7 @@ impl Type {
         match self {
             Self::Forall(x, bound, body) => Some((Quantifier::Forall, x, bound, body)),
             Self::Exists(x, bound, body) => Some((Quantifier::Exists, x, bound, body)),
+            Self::Lam(x, bound, body) => Some((Quantifier::Lambda, x, bound, body)),
             _ => None,
         }
     }
@@ -103,20 +125,49 @@ impl Type {
         match q {
             Quantifier::Forall => Self::Forall(param, Box::new(bound), Box::new(body)),
             Quantifier::Exists => Self::Exists(param, Box::new(bound), Box::new(body)),
+            Quantifier::Lambda => Self::Lam(param, Box::new(bound), Box::new(body)),
+        }
+    }
+
+    /// `T1 T2`
+    pub fn app(operator: Type, argument: Type) -> Self {
+        Self::App(Box::new(operator), Box::new(argument))
+    }
+
+    /// `λX::K. T` (um `*` é o `Top` de sempre)
+    pub fn lam(param: impl Into<String>, kind: Kind, body: Type) -> Self {
+        Self::Lam(param.into(), Box::new(Self::kind_bound(kind)), Box::new(body))
+    }
+
+    /// `∀X::K. T`
+    pub fn forall_kinded(param: impl Into<String>, kind: Kind, body: Type) -> Self {
+        Self::Forall(param.into(), Box::new(Self::kind_bound(kind)), Box::new(body))
+    }
+
+    /// O kind como limite de uma variável: `*` é o padrão, então se escreve `Top`.
+    pub fn kind_bound(kind: Kind) -> Type {
+        match kind {
+            Kind::Star => Type::Top,
+            other => Type::Kind(other),
         }
     }
 
     pub(super) fn all_names(&self, out: &mut BTreeSet<String>) {
         match self {
-            Self::Bool | Self::Top => {}
+            Self::Bool | Self::Top | Self::Kind(_) => {}
             Self::Var(x) => {
                 out.insert(x.clone());
             }
+            Self::App(a, b) => {
+                a.all_names(out);
+                b.all_names(out);
+            }
+            Self::List(a) => a.all_names(out),
             Self::Arrow(a, b) => {
                 a.all_names(out);
                 b.all_names(out);
             }
-            Self::Forall(x, bound, body) | Self::Exists(x, bound, body) => {
+            Self::Forall(x, bound, body) | Self::Exists(x, bound, body) | Self::Lam(x, bound, body) => {
                 out.insert(x.clone());
                 bound.all_names(out);
                 body.all_names(out);
@@ -131,17 +182,38 @@ impl fmt::Display for Type {
             Self::Bool => write!(f, "Bool"),
             Self::Top => write!(f, "Top"),
             Self::Var(x) => write!(f, "{x}"),
+            Self::Kind(k) => write!(f, "{k}"),
             // `->` associa à direita; um `∀` à esquerda se estenderia sobre a seta
             Self::Arrow(from, to) => match **from {
-                Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) => write!(f, "({from})->{to}"),
+                Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) | Type::Lam(..) => {
+                    write!(f, "({from})->{to}")
+                }
                 _ => write!(f, "{from}->{to}"),
             },
-            Self::Forall(x, bound, body) | Self::Exists(x, bound, body) => {
+            // `List T` é uma aplicação: o argumento que não é átomo leva parênteses
+            Self::List(elem) => match **elem {
+                Type::Var(_) | Type::Bool | Type::Top | Type::Kind(_) => write!(f, "List {elem}"),
+                _ => write!(f, "List ({elem})"),
+            },
+            // a aplicação associa à esquerda e vale mais que `->`
+            Self::App(operator, argument) => {
+                match **operator {
+                    Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) | Type::Lam(..) => {
+                        write!(f, "({operator})")?
+                    }
+                    _ => write!(f, "{operator}")?,
+                }
+                match **argument {
+                    Type::Var(_) | Type::Bool | Type::Top | Type::Kind(_) => write!(f, " {argument}"),
+                    _ => write!(f, " ({argument})"),
+                }
+            }
+            Self::Forall(x, bound, body) | Self::Exists(x, bound, body) | Self::Lam(x, bound, body) => {
                 let symbol = self.quantified().map_or("", |(q, ..)| q.symbol());
-                if **bound == Type::Top {
-                    write!(f, "{symbol}{x}. {body}")
-                } else {
-                    write!(f, "{symbol}{x}<:{bound}. {body}")
+                match &**bound {
+                    Type::Top => write!(f, "{symbol}{x}. {body}"),
+                    Type::Kind(kind) => write!(f, "{symbol}{x}::{kind}. {body}"),
+                    other => write!(f, "{symbol}{x}<:{other}. {body}"),
                 }
             }
         }
@@ -154,18 +226,35 @@ impl ToLatex for Type {
             Type::Bool => r"\mathsf{Bool}".to_string(),
             Type::Top => r"\top".to_string(),
             Type::Var(x) => x.clone(),
+            Type::Kind(k) => k.to_latex(),
             Type::Arrow(from, to) => match **from {
-                Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) => {
+                Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) | Type::Lam(..) => {
                     format!(r"({}) \to {}", from.to_latex(), to.to_latex())
                 }
                 _ => format!(r"{} \to {}", from.to_latex(), to.to_latex()),
             },
-            Type::Forall(x, bound, body) | Type::Exists(x, bound, body) => {
+            Type::List(elem) => match **elem {
+                Type::Var(_) | Type::Bool | Type::Top => format!(r"\mathsf{{List}}\ {}", elem.to_latex()),
+                _ => format!(r"\mathsf{{List}}\ ({})", elem.to_latex()),
+            },
+            Type::App(operator, argument) => {
+                let operator = match **operator {
+                    Type::Arrow(..) | Type::Forall(..) | Type::Exists(..) | Type::Lam(..) => {
+                        format!("({})", operator.to_latex())
+                    }
+                    _ => operator.to_latex(),
+                };
+                match **argument {
+                    Type::Var(_) | Type::Bool | Type::Top => format!(r"{operator}\ {}", argument.to_latex()),
+                    _ => format!(r"{operator}\ ({})", argument.to_latex()),
+                }
+            }
+            Type::Forall(x, bound, body) | Type::Exists(x, bound, body) | Type::Lam(x, bound, body) => {
                 let symbol = self.quantified().map_or("", |(q, ..)| q.latex());
-                if **bound == Type::Top {
-                    format!(r"{symbol} {x}.\, {}", body.to_latex())
-                } else {
-                    format!(r"{symbol} {x}{{<:}}{}.\, {}", bound.to_latex(), body.to_latex())
+                match &**bound {
+                    Type::Top => format!(r"{symbol} {x}.\, {}", body.to_latex()),
+                    Type::Kind(kind) => format!(r"{symbol} {x}{{::}}{}.\, {}", kind.to_latex(), body.to_latex()),
+                    other => format!(r"{symbol} {x}{{<:}}{}.\, {}", other.to_latex(), body.to_latex()),
                 }
             }
         }
@@ -221,6 +310,12 @@ impl PolyType for Type {
             _ => None,
         }
     }
+    fn annotation_marker(&self) -> &'static str {
+        if matches!(self, Type::Kind(_)) { "::" } else { "<:" }
+    }
+    fn latex_marker(&self) -> &'static str {
+        if matches!(self, Type::Kind(_)) { "::" } else { "<:" }
+    }
     fn top() -> Self {
         Type::Top
     }
@@ -230,14 +325,20 @@ impl PolyType for Type {
 
     fn free_tyvars(&self) -> BTreeSet<String> {
         match self {
-            Type::Bool | Type::Top => BTreeSet::new(),
+            Type::Bool | Type::Top | Type::Kind(_) => BTreeSet::new(),
             Type::Var(x) => BTreeSet::from([x.clone()]),
+            Type::List(a) => a.free_tyvars(),
+            Type::App(a, b) => {
+                let mut free = a.free_tyvars();
+                free.extend(b.free_tyvars());
+                free
+            }
             Type::Arrow(a, b) => {
                 let mut free = a.free_tyvars();
                 free.extend(b.free_tyvars());
                 free
             }
-            Type::Forall(x, bound, body) | Type::Exists(x, bound, body) => {
+            Type::Forall(x, bound, body) | Type::Exists(x, bound, body) | Type::Lam(x, bound, body) => {
                 let mut free = body.free_tyvars();
                 free.remove(x);
                 free.extend(bound.free_tyvars());
@@ -248,12 +349,14 @@ impl PolyType for Type {
 
     fn substitute_ty(&self, x: &str, with: &Self) -> Self {
         match self {
-            Type::Bool | Type::Top => self.clone(),
+            Type::Bool | Type::Top | Type::Kind(_) => self.clone(),
+            Type::List(a) => Type::list(a.substitute_ty(x, with)),
+            Type::App(a, b) => Type::app(a.substitute_ty(x, with), b.substitute_ty(x, with)),
             Type::Var(y) if y == x => with.clone(),
             Type::Var(y) => Type::Var(y.clone()),
             Type::Arrow(a, b) => Type::arrow(a.substitute_ty(x, with), b.substitute_ty(x, with)),
             // `∀x` faz sombra ao corpo, mas não ao limite
-            Type::Forall(y, bound, body) | Type::Exists(y, bound, body) => {
+            Type::Forall(y, bound, body) | Type::Exists(y, bound, body) | Type::Lam(y, bound, body) => {
                 let q = self.quantified().map_or(Quantifier::Forall, |(q, ..)| q);
                 if y == x {
                     return Type::quantify(q, y.clone(), bound.substitute_ty(x, with), (**body).clone());
@@ -278,6 +381,9 @@ impl PolyType for Type {
         fn go<'a>(a: &'a Type, b: &'a Type, left: &mut Vec<&'a str>, right: &mut Vec<&'a str>) -> bool {
             match (a, b) {
                 (Type::Bool, Type::Bool) | (Type::Top, Type::Top) => true,
+                (Type::Kind(k1), Type::Kind(k2)) => k1 == k2,
+                (Type::List(a), Type::List(b)) => go(a, b, left, right),
+                (Type::App(a1, a2), Type::App(b1, b2)) => go(a1, b1, left, right) && go(a2, b2, left, right),
                 (Type::Var(x), Type::Var(y)) => {
                     // a ligação mais interna que usa o nome; livres comparam por nome
                     let i = left.iter().rposition(|n| n == x);
@@ -292,7 +398,8 @@ impl PolyType for Type {
                     go(a1, b1, left, right) && go(a2, b2, left, right)
                 }
                 (Type::Forall(x, ba, a), Type::Forall(y, bb, b))
-                | (Type::Exists(x, ba, a), Type::Exists(y, bb, b)) => {
+                | (Type::Exists(x, ba, a), Type::Exists(y, bb, b))
+                | (Type::Lam(x, ba, a), Type::Lam(y, bb, b)) => {
                     // o limite está fora do alcance do `∀`
                     if !go(ba, bb, left, right) {
                         return false;
@@ -308,6 +415,18 @@ impl PolyType for Type {
             }
         }
         go(self, other, &mut Vec::new(), &mut Vec::new())
+    }
+}
+
+impl ListType for Type {
+    fn list(elem: Self) -> Self {
+        Type::List(Box::new(elem))
+    }
+    fn as_list(&self) -> Option<&Self> {
+        match self {
+            Type::List(elem) => Some(elem),
+            _ => None,
+        }
     }
 }
 

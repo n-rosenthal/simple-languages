@@ -24,9 +24,9 @@ o código está organizado em três camadas (ver `docs/2026-12-17-language-famil
 | família | linguagens |
 |---|---|
 | `arith` | `arith`, `untyped-arith`, `typed-arith`, `arith-extensions` (e variantes de ordem) |
-| `lambda` | `lambda`, `lambda-name`, `lambda-normal`, `stlc`, `stlc-rtl`, `system-f`, `f-sub`, `stlc-ext`, `nameless` |
+| `lambda` | `lambda`, `lambda-name`, `lambda-normal`, `stlc`, `stlc-rtl`, `system-f`, `f-sub`, `f-omega`, `f-sub-omega`, `stlc-ext`, `nameless` |
 
-o `stlc-ext` (unit, `let`, pares, registros, variantes, referências, exceções, tipos recursivos, `fix`/`letrec` e subtipos) o `system-f` (polimorfismo universal, TAPL cap. 23, e tipos existenciais, cap. 24) e o `f-sub` (quantificação limitada, cap. 26) são os que mais usam os fragmentos; `docs/fragmentos.org` explica cada um.
+o `stlc-ext` (unit, `let`, pares, registros, variantes, referências, exceções, tipos recursivos, `fix`/`letrec` e subtipos) o `system-f` (polimorfismo universal, TAPL cap. 23, e tipos existenciais, cap. 24) o `f-sub` (quantificação limitada, cap. 26) e o `f-omega` (operadores de tipo, cap. 29) e o `f-sub-omega` (os dois juntos, cap. 31) são os que mais usam os fragmentos; `docs/fragmentos.org` explica cada um.
 
 ## como usar
 
@@ -35,6 +35,9 @@ cargo test                                    # testes, leis genéricas e o gold
 cargo run --bin tapl -- stlc-ext              # REPL (`:type`, `:small`, `:big`, `:latex`, `:laws`, `:full`)
 cargo run --bin tapl -- system-f full "(ΛX. λx:X. x) [Bool] true"
 cargo run --bin tapl -- f-sub full "(ΛX<:Bool. λx:X. x) [Bool] true"
+cargo run --bin tapl -- system-f full "head [Bool] (cons [Bool] true nil [Bool])"
+cargo run --bin tapl -- f-omega full "(ΛF::*->*. λx:F Bool. x) [λX::*. X->X] (λb:Bool. b)"
+cargo run --bin tapl -- f-sub-omega full "(ΛF<:(λX::*. X->X). λf:F Bool. f true) [λX::*. Top->X] (λb:Top. true)"
 cargo run --bin tapl -- system-f full "let {X, x} = {*Bool, true} as ∃X. X in true"
 ```
 

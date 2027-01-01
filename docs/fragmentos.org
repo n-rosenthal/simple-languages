@@ -320,3 +320,42 @@ Fragmento =Exist<T, A>= (=features/exist.rs=), sobre o mesmo =Type= de =system-f
 - *Sintaxe*: ={*S, t} as T= (o tipo vai o mais à direita possível, então um pacote aplicado ou instanciado leva parênteses) e =let {X, x} = t in t=; =∃= ou =exists=. =let=, =in= e =as= viraram palavras reservadas em =system-f= e =f-sub=. Os exemplos incluem um TAD contador com as operações codificadas à la Church.
 - *Existenciais definidos por universais* (TAPL 24.3): =∃X. T= é =∀Y. (∀X. T → Y) → Y=, o =pack= é =ΛY. λk:(∀X. T→Y). k [S] t= e o =unpack= é =p [R] (ΛX. λx:T. t2)=. Um teste (=existentials_are_definable_with_universals=) mostra que o pacote codificado tem o tipo codificado, dá o mesmo valor que o =pack=/=unpack= e esbarra na mesma barreira do tipo abstrato. O fragmento existe porque a codificação não dá o erro certo (=TypeEscape=), nem a sintaxe, nem o passo pequeno do capítulo.
 - Ficou de fora: =stlc-ext= (não tem variáveis de tipo), =nameless= e a máquina de pilha.
+
+* Fω: operadores de tipo (TAPL cap. 29)
+=f-omega= (=languages/lambda/f_omega/=) é a terceira disciplina sobre o mesmo =Type=, depois de =Invariant= (System F) e =Kernel= (F<:). Não tem termos, léxico, parser nem semântica operacional próprios: os kinds não afetam a execução. A disciplina é =Omega= (=system_f/omega.rs=); os kinds, =system_f/kinds.rs=.
+- *Kinds*: =K ::= * | K => K=, escritos =*->*= (=(*->*)->*=). =*= é o padrão de toda variável de tipo, então um programa de System F é um programa de Fω. =ΛX::*. t= é =ΛX. t=.
+- *Tipos*: =Type= ganhou =λX::K. T= (=Type::Lam=), a aplicação =T T= (=Type::App=, associa à esquerda e vale mais que =->=) e =∀X::K. T= / =∃X::K. T=. A abstração de tipos de Fω é o mesmo =Quantifier= que ∀ e ∃, então substituição sem captura, α-equivalência e impressão são as mesmas.
+- *O kind ocupa o lugar do limite*: =ΛX::K= guarda =Type::Kind(K)= onde F<: guarda =<:B=, e o kind =*= é o =Top= de sempre. Assim =Poly=, =Exist=, o ambiente =Δ= e =BoundPolicy= servem sem mudança: "o argumento de =t [T]= cabe no que =X= pede" é a pergunta =Δ ⊢ T :: K= (=Omega::subtype= com um kind do lado direito). O erro continua sendo =BoundViolation=, escrito "does not have kind =K=".
+- *Kinding*: =Omega::kind_of(Δ, T)= (=T-Var=, =T-Arrow=, =T-All=, =T-Abs=, =T-App= em nível de tipos). Cada anotação de λ precisa ter kind =*= (=Discipline::check_annotation=, erro =IllKinded=).
+- *Equivalência de tipos*: dois tipos são iguais quando têm a mesma forma normal por β (=Omega::normalize=, =Omega::equivalent=). A normalização tem um limite de 500 passos para o caso de um tipo mal formado que não termina; um tipo bem formado sempre normaliza. A aplicação de termos vê o tipo da função pela forma normal (=expose=).
+- *Sintaxe*: =ΛF::*->*. t=, =∀F::*->*. T=, =λX::*. T=, =F Bool=. Um token novo, =::=. O parser de tipos passou a aceitar aplicação e =λ=, então System F e F<: os leem e a tipagem os recusa (=OutsideTheLanguage=). Em =f-omega=, =Top= e =<:= são o que é recusado.
+- Exemplos: operador aplicado, quantificação sobre operadores, o par de Church como operador (=Pair A B=) e um existencial sobre operadores (=∃F::*->*. F Bool=).
+- Ficou de fora: =stlc-ext=, =nameless=, kinds polimórficos e inferência de kinds. A subtipagem com operadores é a seção seguinte.
+
+* F<:ω: subtipagem e operadores de tipo (TAPL cap. 31)
+=f-sub-omega= (=languages/lambda/f_sub_omega/=) junta as duas últimas disciplinas: a quarta sobre o mesmo =Type=, =OmegaSub= (=system_f/omega_sub.rs=). Também não tem termos, léxico, parser nem semântica próprios.
+- *Um slot, os dois papéis*: o limite de uma variável é um tipo de /qualquer/ kind. =∀F<:G. T= guarda o tipo =G=, e =F= tem o kind de =G= (calculado no ambiente que vem antes de =F=); =∀F::K. T= é o mesmo que =∀F<:Top_K. T= e guarda =Type::Kind(K)=, com =Top= sendo =Top_*=. Então =Poly=, =Exist= e =BoundPolicy= servem sem mudança, e a sintaxe é a de F<: mais =::=.
+- *Kinding com limites* (=kinding(Δ, T, bounded)=, compartilhado com Fω): =Top :: *=, e uma variável =X<:B= tem o kind de =B=. A normalização ganhou =Top_{K1=>K2} U = Top_{K2}=.
+- *Subtipagem* (=OmegaSub::sub=, kernel como em F<:): =S-Top= por kind (=S <: Top_K= quando =S :: K=), contra/covariância das setas, =∀=, =∃= e =λX::K= com limites equivalentes e corpos sob o mesmo =X<:B=, =S-App= (=F U <: G U= quando =F <: G=, com o mesmo =U=), e a promoção =S-TVar= pela cabeça de uma aplicação (=F U= vira =B U=, normalizado). =expose= promove até uma função ou um quantificador, e =BoundPolicy::subtype= exige que os dois lados tenham o mesmo kind.
+- *Checagem do limite*: =Discipline::check_bound= (novo) confere que o limite de =ΛX<:B= é um tipo bem formado (=IllKinded=).
+- Exemplos: =F Bool= como função quando =F <: λX. X->X=, instanciar com um operador menor (=λX. Top->X=), =F Bool <: G Bool= quando =F <: G=, e um existencial limitado por um operador. Um teste confere que os programas de F<: e de Fω têm em =f-sub-omega= o mesmo tipo que nas duas.
+- Ficou de fora: =stlc-ext=, =nameless=, a regra completa (não kernel) de =∀= e =∃=, que é indecidível já em F<:, kinds polimórficos e inferência de kinds.
+
+* Listas em System F, F<:, Fω e F<:ω (TAPL 11.11)
+O fragmento =Lists= (o de =stlc-ext=) entrou em =system-f= e, por herdarem o mesmo =Term= e o mesmo =Type=, em =f-sub=, =f-omega= e =f-sub-omega=.
+- *Tipo*: =Type::List(T)=, escrito =List T= (=List (A->B)=, =F (List Bool)=). No parser, =List= aplicado a um tipo é o construtor; =List= sozinho é um nome de tipo comum.
+- *Termos*: =nil [T]=, =cons [T] h t=, =isnil [T] t=, =head [T] t=, =tail [T] t=, como em =stlc-ext=. Um desses nomes seguido de =[= é a operação (=Grammar::at_named_atom=, gancho novo do parser compartilhado); sem o colchete é uma variável. Os operandos são átomos, então um operando que seja =f [T]= leva parênteses, e =nil [T]= é um átomo.
+- *Tipagem*: =type_lists_with= (novo, =type_lists= passou a chamá-lo) recebe a subtipagem como função, e =PolyTyping= passa =D::subtype(Δ, _, _)=. O tipo dos elementos é uma anotação: vira =own_types=, é substituído por =[X ↦ T]= e precisa ser bem formado (em Fω, de kind =*=).
+- *Disciplinas*: =List= é invariante em System F (só α-equivalência), covariante em F<: e em F<:ω (=List S <: List T= quando =S <: T=, sob o Δ), e em Fω o kinding dá =List T :: *= quando =T :: *=; a normalização desce em =List=.
+- *Semântica*: a do fragmento, por valor, da esquerda para a direita; =head=/=tail= de =nil= travam no passo pequeno e dão =EvalError::List(HeadOfNil | TailOfNil)= no grande.
+- Ficou de fora: =List= como operador de tipo (=List :: *->*= sem argumento), =stlc-ext= já as tinha, =nameless= e a máquina de pilha.
+
+* Compilação de System F para a máquina
+=system-f=, =f-sub=, =f-omega= e =f-sub-omega= compilam para a VM de pilha compartilhada (=system_f/compile.rs=, =SystemFCompiler=), que antes era =NoCompile=. Os tipos são apagados; o que fica é a forma dos termos, e cada fragmento traz o seu =compile_*=:
+- *=Poly=* (=compile_poly=): =ΛX. t= vira uma closure de um argumento que ninguém usa, com um binder anônimo que conta nos índices de De Bruijn, e =t [T]= vira =t; unit; apply=. Assim =ΛX. t= continua sendo um valor que não roda o corpo antes da instanciação.
+- *=Exist=* (=compile_exist=): um pacote é o seu conteúdo, e =let {X, x} = t1 in t2= é =closure { t2 }; t1; apply=.
+- *=Lists=* (=compile_lists=): a VM não tem listas, então usa-se a codificação de Scott, =nil = λn. λc. n unit= e =cons h t = λn. λc. c h t=. =isnil=, =head= e =tail= aplicam a lista a dois casos; o de =nil= em =head=/=tail= é =unit unit=, que trava, como na semântica (=head [T] nil [T]= não tem valor na máquina).
+- *Lei de correção só para termos bem tipados*: =Compile::WELL_TYPED_ONLY= (novo, falso por padrão) restringe =compilation_is_correct= aos termos com tipo. É o teorema de apagação de tipos: =(λx:Bool. x) [Bool]= trava na semântica e, sem tipos, anda na máquina. As outras linguagens seguem como antes.
+- *=corresponds=*: um booleano a um booleano; uma closure a uma abstração, uma abstração de tipo ou uma lista (codificada como função); um pacote vale o seu conteúdo.
+- Ficou de fora: =stlc-ext= (o seu estado é a configuração =t | μ=, e as referências pedem a loja na máquina), =nameless= e um decodificador de listas na saída da máquina (o valor aparece como =<closure>=).
+

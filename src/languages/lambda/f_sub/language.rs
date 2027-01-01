@@ -1,6 +1,5 @@
 //! `f-sub` como instância de [`Language`].
 
-use crate::backbone::machine::NoCompile;
 use crate::backbone::runtime::language::{AxisValue, Example, Language, Syntax};
 use crate::backbone::semantics::substitution::NamedDefinitions;
 use crate::backbone::syntax::frontend::parse_source;
@@ -55,6 +54,9 @@ const EXAMPLES: &[Example] = &[
     Example { title: "Variável sem limite não tem `Bool`", source: "ΛX. λx:X. (λb:Bool. b) x" },
     Example { title: "O tipo abstrato não escapa do unpack", source: "let {X, x} = ({*Bool, true} as ∃X. X) in x" },
     Example { title: "O pacote não cumpre o seu tipo", source: "{*Bool, λb:Bool. b} as ∃X. X" },
+    Example { title: "Listas são covariantes: List Bool <: List Top", source: "(λl:List Top. l) (cons [Bool] true nil [Bool])" },
+    Example { title: "A cabeça sai com o tipo do limite", source: "ΛX<:Bool. λl:List X. head [X] l" },
+    Example { title: "Uma lista de Top não é uma lista de Bool", source: "(λl:List Bool. l) (cons [Top] true nil [Top])" },
 ];
 
 const SYNTAX: &[Syntax] = &[
@@ -72,6 +74,11 @@ const SYNTAX: &[Syntax] = &[
             r"t\ [T]",
             r"\{{*}T,\, t\}\ \mathsf{as}\ T",
             r"\mathsf{let}\ \{X, x\} = t_1\ \mathsf{in}\ t_2",
+            r"\mathsf{nil}[T]",
+            r"\mathsf{cons}[T]\ t_1\ t_2",
+            r"\mathsf{isnil}[T]\ t",
+            r"\mathsf{head}[T]\ t",
+            r"\mathsf{tail}[T]\ t",
         ],
     },
     Syntax {
@@ -83,12 +90,14 @@ const SYNTAX: &[Syntax] = &[
             r"\lambda x{:}T.\, t",
             r"\Lambda X{<:}T.\, t",
             r"\{{*}T,\, v\}\ \mathsf{as}\ T",
+            r"\mathsf{nil}[T]",
+            r"\mathsf{cons}[T]\ v_1\ v_2",
         ],
     },
     Syntax {
         title: "tipos",
         meta: "T",
-        productions: &[r"X", r"\mathsf{Bool}", r"\top", r"T_1 \to T_2", r"\forall X{<:}T_1.\, T_2", r"\exists X{<:}T_1.\, T_2"],
+        productions: &[r"X", r"\mathsf{Bool}", r"\top", r"T_1 \to T_2", r"\forall X{<:}T_1.\, T_2", r"\exists X{<:}T_1.\, T_2", r"\mathsf{List}\ T"],
     },
     Syntax {
         title: "contextos",
@@ -119,7 +128,7 @@ impl Language for FSub {
     type Typing = FSubTyping;
     type Small = SystemFSmallStep;
     type Big = SystemFBigStep;
-    type Compiler = NoCompile<Term, Term>;
+    type Compiler = crate::languages::lambda::system_f::compile::SystemFCompiler;
 
     type Definitions = NamedDefinitions;
 
